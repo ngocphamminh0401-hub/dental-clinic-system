@@ -1,0 +1,810 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+enum VaiTro {
+  admin
+  bacsi
+  letan
+  ketoan
+  kithuat
+}
+
+enum GioiTinh {
+  Nam
+  Nu
+  Khac
+}
+
+enum TrangThaiLichHen {
+  CHO_KHAM
+  DANG_KHAM
+  HOAN_TAT
+  VANG_MAT
+}
+
+enum NguonDatLich {
+  TrucTiep
+  DienThoai
+  Online
+}
+
+enum KenhThongBao {
+  SMS
+  EMAIL
+  ZALO
+}
+
+enum TrangThaiChiTietDieuTri {
+  DaThucHien
+  ChuaThucHien
+  HuyBo
+}
+
+enum LoaiNhaCungCap {
+  Labo
+  VatTu
+  CaHai
+}
+
+enum TrangThaiPhieuLabo {
+  ChoGui
+  DangLam
+  NhanKetQua
+  HoanThanh
+}
+
+enum TrangThaiCongNo {
+  ChuaThu
+  DaThu
+  QuaHan
+}
+
+enum PhuongThucThanhToan {
+  TienMat
+  ChuyenKhoan
+  The
+  Khac
+}
+
+enum TrangThaiThanhToan {
+  ChuaThanhToan
+  DaThanhToan
+  No
+}
+
+enum LyDoXuatKho {
+  DieuTri
+  HuHong
+  ThanhLy
+  Khac
+}
+
+enum LoaiAnhXQuang {
+  XQuang
+  LamSang
+}
+
+enum TinhTrangRang {
+  BinhThuong
+  Sau
+  Tram
+  Mat
+  BocSu
+  Khac
+}
+
+// ─── HRM Enums ───────────────────────────────────────────────────────────────
+
+enum CaLamViec {
+  SANG
+  CHIEU
+  TOI
+  FULL_DAY
+}
+
+enum TrangThaiLich {
+  DaNhan
+  XinNghi
+  VangMat
+}
+
+enum TrangThaiChamCong {
+  HopLe
+  DiMuon
+  VeSom
+}
+
+enum LoaiPhep {
+  PhepNam
+  PhepBenh
+  KhongLuong
+}
+
+enum TrangThaiDuyetPhep {
+  ChoDuyet
+  DaDuyet
+  TuChoi
+}
+
+// ─── Bảng 1: TaiKhoan ────────────────────────────────────────────────────────
+
+model TaiKhoan {
+  maTK        String    @id @db.VarChar(20)
+  tenDangNhap String    @unique @db.VarChar(50)
+  matKhau     String    @db.VarChar(255)
+  vaiTro      VaiTro
+  trangThai   Int       @default(1) @db.SmallInt
+  ngayTao     DateTime  @default(now())
+  ngayCapNhat DateTime? @updatedAt
+
+  nhanVien   NhanVien?
+  benhNhan   BenhNhan?
+  phanQuyens PhanQuyen[]
+  systemLogs SystemLog[]
+
+  @@map("TaiKhoan")
+}
+
+// ─── Bảng 2: NhanVien ────────────────────────────────────────────────────────
+
+model NhanVien {
+  maNV        String    @id @db.VarChar(20)
+  maTK        String    @unique @db.VarChar(20)
+  hoTen       String    @db.VarChar(100)
+  chucVu      String    @db.VarChar(50)
+  soDienThoai String?   @db.VarChar(15)
+  email       String?   @db.VarChar(100)
+  diaChi      String?   @db.VarChar(255)
+  ngayVaoLam      DateTime? @db.Date
+  luongCoBan      Decimal?  @default(0) @db.Decimal(15, 2)
+  phanTramHoaHong Decimal?  @default(0) @db.Decimal(5, 2)
+  ngayCapNhat     DateTime? @updatedAt
+
+  taiKhoan        TaiKhoan         @relation(fields: [maTK], references: [maTK])
+  lichHens        LichHen[]
+  phieuKhams      PhieuKham[]
+  hoSoRangs       HoSoRang[]
+  tienSuBenhs     TienSuBenh[]
+  mauDonThuocs    MauDonThuoc[]
+  phieuLabos      PhieuLabo[]
+  thanhToans      ThanhToan[]
+  khoanThus       KhoanThu[]
+  khoanChis       KhoanChi[]
+  phieuNhapKhos   PhieuNhapKho[]
+  phieuXuatKhos   PhieuXuatKho[]
+  lichLamViecs    LichLamViec[]
+  chamCongs       ChamCong[]
+  ngayPheps       NgayPhep[]
+
+  @@map("NhanVien")
+}
+
+// ─── Bảng 3: PhanQuyen ───────────────────────────────────────────────────────
+
+model PhanQuyen {
+  maPQ        Int    @id @default(autoincrement())
+  maTK        String @db.VarChar(20)
+  tenChucNang String @db.VarChar(100)
+  quyenXem    Int    @default(0) @db.SmallInt
+  quyenThem   Int    @default(0) @db.SmallInt
+  quyenSua    Int    @default(0) @db.SmallInt
+  quyenXoa    Int    @default(0) @db.SmallInt
+
+  taiKhoan TaiKhoan @relation(fields: [maTK], references: [maTK])
+
+  @@map("PhanQuyen")
+}
+
+// ─── Bảng 4: CauHinhHeThong ──────────────────────────────────────────────────
+
+model CauHinhHeThong {
+  maCH       Int     @id @default(autoincrement())
+  tenCauHinh String  @unique @db.VarChar(100)
+  giaTri     String? @db.Text
+  moTa       String? @db.VarChar(255)
+
+  @@map("CauHinhHeThong")
+}
+
+// ─── Bảng 5: BenhNhan ────────────────────────────────────────────────────────
+
+model BenhNhan {
+  maBN           String    @id @db.VarChar(20)
+  maTK           String?   @unique @db.VarChar(20)
+  hoTen          String    @db.VarChar(100)
+  ngaySinh       DateTime? @db.Date
+  gioiTinh       GioiTinh
+  diaChi         String?   @db.VarChar(255)
+  soDienThoai    String?   @db.VarChar(15)
+  email          String?   @db.VarChar(100)
+  ngheNghiep     String?   @db.VarChar(100)
+  nguoiLienHe    String?   @db.VarChar(100)
+  sdtNguoiLienHe String?   @db.VarChar(15)
+  ngayTao        DateTime  @default(now())
+  ngayCapNhat    DateTime? @updatedAt
+
+  taiKhoan    TaiKhoan?    @relation(fields: [maTK], references: [maTK])
+  tienSuBenhs TienSuBenh[]
+  hoSoRangs   HoSoRang[]
+  lichHens    LichHen[]
+  phieuKhams  PhieuKham[]
+
+  @@map("BenhNhan")
+}
+
+// ─── Bảng 6: TienSuBenh ──────────────────────────────────────────────────────
+
+model TienSuBenh {
+  maTS          String    @id @db.VarChar(20)
+  maBN          String    @db.VarChar(20)
+  loaiBenh      String?   @db.VarChar(100)
+  moTa          String?   @db.Text
+  diUng         String?   @db.Text
+  dangDieuTri   String?   @db.VarChar(255)
+  thuocDangDung String?   @db.Text
+  ngayGhi       DateTime  @db.Date
+  nguoiGhi      String?   @db.VarChar(20)
+
+  benhNhan BenhNhan  @relation(fields: [maBN], references: [maBN])
+  nhanVien NhanVien? @relation(fields: [nguoiGhi], references: [maNV])
+
+  @@map("TienSuBenh")
+}
+
+// ─── Bảng 7: HoSoRang ────────────────────────────────────────────────────────
+
+model HoSoRang {
+  maHSR       String    @id @db.VarChar(20)
+  maBN        String    @db.VarChar(20)
+  viTriRang   String    @db.VarChar(10)
+  tinhTrang   TinhTrangRang @default(BinhThuong)
+  moTaChiTiet String?   @db.Text
+  ghiChu      String?   @db.Text
+  ngayCapNhat DateTime  @default(now())
+  maNV        String?   @db.VarChar(20)
+
+  benhNhan BenhNhan  @relation(fields: [maBN], references: [maBN])
+  nhanVien NhanVien? @relation(fields: [maNV], references: [maNV])
+
+  @@unique([maBN, viTriRang])
+  @@map("HoSoRang")
+}
+
+// ─── Bảng 8: LichHen ─────────────────────────────────────────────────────────
+
+model LichHen {
+  maLH         String           @id @db.VarChar(20)
+  maBN         String           @db.VarChar(20)
+  maNV         String           @db.VarChar(20)
+  ngayGio      DateTime
+  loaiDichVu   String?          @db.VarChar(100)
+  trieuChung   String?          @db.Text
+  trangThai    TrangThaiLichHen @default(CHO_KHAM)
+  thoiGianDuKien Int            @default(30)
+  lyDoHuy      String?          @db.Text
+  nguonDatLich NguonDatLich?
+  ghiChu       String?          @db.Text
+  ngayTao      DateTime         @default(now())
+
+  benhNhan   BenhNhan          @relation(fields: [maBN], references: [maBN])
+  nhanVien   NhanVien          @relation(fields: [maNV], references: [maNV])
+  thongBaos  ThongBaoLichHen[]
+  phieuKhams PhieuKham[]
+
+  @@map("LichHen")
+}
+
+// ─── Bảng 9: ThongBaoLichHen ─────────────────────────────────────────────────
+
+model ThongBaoLichHen {
+  maTB        Int          @id @default(autoincrement())
+  maLH        String       @db.VarChar(20)
+  kenh        KenhThongBao
+  noiDung     String       @db.Text
+  thoiGianGui DateTime
+  daGui       Boolean      @default(false)
+  lyDoLoi     String?      @db.VarChar(255)
+
+  lichHen LichHen @relation(fields: [maLH], references: [maLH])
+
+  @@map("ThongBaoLichHen")
+}
+
+// ─── Bảng 10: DanhMucThuThuat ────────────────────────────────────────────────
+
+model DanhMucThuThuat {
+  maThuThuat       String  @id @db.VarChar(20)
+  tenThuThuat      String  @db.VarChar(150)
+  nhom             String? @db.VarChar(100)
+  giaDichVu        Decimal @db.Decimal(15, 2)
+  thoiGianThucHien Int?
+  moTa             String? @db.Text
+  trangThai        Int     @default(1) @db.SmallInt
+
+  chiTietDieuTris ChiTietDieuTri[]
+
+  @@map("DanhMucThuThuat")
+}
+
+// ─── Bảng 11: DanhMucThuoc ───────────────────────────────────────────────────
+
+model DanhMucThuoc {
+  maThuoc     String  @id @db.VarChar(20)
+  tenThuoc    String  @db.VarChar(150)
+  hoatChat    String? @db.VarChar(150)
+  hamLuong    String? @db.VarChar(50)
+  donViTinh   String  @db.VarChar(20)
+  giaBan      Decimal @db.Decimal(15, 2)
+  giaNhap     Decimal? @db.Decimal(15, 2)
+  tonKho      Int     @default(0)
+  tonToiThieu Int?
+  nhaSanXuat  String? @db.VarChar(150)
+  nuocSanXuat String? @db.VarChar(50)
+  trangThai   Int     @default(1) @db.SmallInt
+
+  chiTietDonThuocs ChiTietDonThuoc[]
+
+  @@map("DanhMucThuoc")
+}
+
+// ─── Bảng 12: MauDonThuoc ────────────────────────────────────────────────────
+
+model MauDonThuoc {
+  maMDT   String   @id @db.VarChar(20)
+  maNV    String   @db.VarChar(20)
+  tenMau  String   @db.VarChar(100)
+  chiTiet Json?
+  moTa    String?  @db.Text
+  ngayTao DateTime @default(now())
+
+  nhanVien NhanVien @relation(fields: [maNV], references: [maNV])
+
+  @@map("MauDonThuoc")
+}
+
+// ─── Bảng 13: DanhMucVatTieu ─────────────────────────────────────────────────
+
+model DanhMucVatTieu {
+  maNhom  String  @id @db.VarChar(20)
+  tenNhom String  @db.VarChar(100)
+  moTa    String? @db.VarChar(255)
+
+  vatTieus VatTieu[]
+
+  @@map("DanhMucVatTieu")
+}
+
+// ─── Bảng 14: DanhMucKhoanThu ────────────────────────────────────────────────
+
+model DanhMucKhoanThu {
+  maKhoanThu  String  @id @db.VarChar(20)
+  tenKhoanThu String  @db.VarChar(150)
+  moTa        String? @db.VarChar(255)
+  trangThai   Int     @default(1) @db.SmallInt
+
+  khoanThus KhoanThu[]
+
+  @@map("DanhMucKhoanThu")
+}
+
+// ─── Bảng 15: DanhMucKhoanChi ────────────────────────────────────────────────
+
+model DanhMucKhoanChi {
+  maKhoanChi  String  @id @db.VarChar(20)
+  tenKhoanChi String  @db.VarChar(150)
+  moTa        String? @db.VarChar(255)
+  trangThai   Int     @default(1) @db.SmallInt
+
+  khoanChis KhoanChi[]
+
+  @@map("DanhMucKhoanChi")
+}
+
+// ─── Bảng 16: PhieuKham ──────────────────────────────────────────────────────
+
+model PhieuKham {
+  maPK             String    @id @db.VarChar(20)
+  maBN             String    @db.VarChar(20)
+  maNV             String    @db.VarChar(20)
+  maLH             String?   @db.VarChar(20)
+  ngayKham         DateTime
+  trieuChung       String?   @db.Text
+  chuanDoan        String?   @db.Text
+  viTriRangDieuTri String?   @db.VarChar(100)
+  keHoachDieuTri   String?   @db.Text
+  luuY             String?   @db.Text
+  ngayTaiKham      DateTime? @db.Date
+  ngayTao          DateTime  @default(now())
+
+  benhNhan        BenhNhan         @relation(fields: [maBN], references: [maBN])
+  nhanVien        NhanVien         @relation(fields: [maNV], references: [maNV])
+  lichHen         LichHen?         @relation(fields: [maLH], references: [maLH])
+  chiTietDieuTris ChiTietDieuTri[]
+  donThuocs       DonThuoc[]
+  hinhAnhXQuangs  HinhAnhXQuang[]
+  phieuLabos      PhieuLabo[]
+  thanhToans      ThanhToan[]
+  phieuXuatKhos   PhieuXuatKho[]
+
+  @@map("PhieuKham")
+}
+
+// ─── Bảng 17: HinhAnhXQuang ──────────────────────────────────────────────────
+
+model HinhAnhXQuang {
+  maAnh    String        @id @db.VarChar(20)
+  maPK     String        @db.VarChar(20)
+  loaiAnh  LoaiAnhXQuang @default(XQuang)
+  duongDan String        @db.VarChar(500)
+  moTa     String?       @db.VarChar(255)
+  ngayChup DateTime      @default(now())
+
+  phieuKham PhieuKham @relation(fields: [maPK], references: [maPK])
+
+  @@map("HinhAnhXQuang")
+}
+
+// ─── Bảng 18: ChiTietDieuTri ─────────────────────────────────────────────────
+
+model ChiTietDieuTri {
+  maCTDT     String                  @id @db.VarChar(20)
+  maPK       String                  @db.VarChar(20)
+  maThuThuat String                  @db.VarChar(20)
+  viTriRang  String?                 @db.VarChar(20)
+  soLuong    Int
+  donGia     Decimal                 @db.Decimal(15, 2)
+  thanhTien  Decimal                 @db.Decimal(15, 2)
+  trangThai  TrangThaiChiTietDieuTri @default(ChuaThucHien)
+  ghiChu     String?                 @db.VarChar(255)
+
+  phieuKham PhieuKham       @relation(fields: [maPK], references: [maPK])
+  thuThuat  DanhMucThuThuat @relation(fields: [maThuThuat], references: [maThuThuat])
+
+  @@map("ChiTietDieuTri")
+}
+
+// ─── Bảng 19: DonThuoc ───────────────────────────────────────────────────────
+
+model DonThuoc {
+  maDT       String    @id @db.VarChar(20)
+  maPK       String    @db.VarChar(20)
+  loiDan     String?   @db.Text
+  ngayKe     DateTime  @default(now())
+  ngayHetHan DateTime? @db.Date
+
+  phieuKham        PhieuKham         @relation(fields: [maPK], references: [maPK])
+  chiTietDonThuocs ChiTietDonThuoc[]
+
+  @@map("DonThuoc")
+}
+
+// ─── Bảng 20: ChiTietDonThuoc ────────────────────────────────────────────────
+
+model ChiTietDonThuoc {
+  maCTDThuoc String  @id @db.VarChar(20)
+  maDT       String  @db.VarChar(20)
+  maThuoc    String  @db.VarChar(20)
+  soLuong    Int
+  donViTinh  String  @db.VarChar(20)
+  cachDung   String? @db.VarChar(255)
+  soNgayDung Int?
+  donGia     Decimal @db.Decimal(15, 2)
+
+  donThuoc     DonThuoc     @relation(fields: [maDT], references: [maDT])
+  danhMucThuoc DanhMucThuoc @relation(fields: [maThuoc], references: [maThuoc])
+
+  @@map("ChiTietDonThuoc")
+}
+
+// ─── Bảng 21: NhaCungCap ─────────────────────────────────────────────────────
+
+model NhaCungCap {
+  maNCC        String         @id @db.VarChar(20)
+  tenNCC       String         @db.VarChar(150)
+  loai         LoaiNhaCungCap
+  soDienThoai  String?        @db.VarChar(15)
+  email        String?        @db.VarChar(100)
+  diaChi       String?        @db.VarChar(255)
+  nguoiLienHe  String?        @db.VarChar(100)
+  maSoThue     String?        @db.VarChar(20)
+  duNo         Decimal        @default(0) @db.Decimal(15, 2)
+  ghiChu       String?        @db.Text
+
+  phieuLabos    PhieuLabo[]
+  congNoLabos   CongNoLabo[]
+  vatTieus      VatTieu[]
+  phieuNhapKhos PhieuNhapKho[]
+
+  @@map("NhaCungCap")
+}
+
+// ─── Bảng 22: PhieuLabo ──────────────────────────────────────────────────────
+
+model PhieuLabo {
+  maPL          String             @id @db.VarChar(20)
+  maPK          String             @db.VarChar(20)
+  maNCC         String             @db.VarChar(20)
+  maNV          String             @db.VarChar(20)
+  loaiPhucHinh  String             @db.VarChar(100)
+  mauSac        String?            @db.VarChar(50)
+  chatLieu      String?            @db.VarChar(100)
+  yeuCauKyThuat String?            @db.Text
+  viTriRang     String?            @db.VarChar(50)
+  ngayGui       DateTime           @db.Date
+  ngayGiaoHen   DateTime?          @db.Date
+  ngayNhanThuc  DateTime?          @db.Date
+  chiPhiLabo    Decimal            @db.Decimal(15, 2)
+  trangThai     TrangThaiPhieuLabo @default(ChoGui)
+  ketQua        String?            @db.Text
+
+  phieuKham   PhieuKham    @relation(fields: [maPK], references: [maPK])
+  nhaCungCap  NhaCungCap   @relation(fields: [maNCC], references: [maNCC])
+  nhanVien    NhanVien     @relation(fields: [maNV], references: [maNV])
+  congNoLabos CongNoLabo[]
+
+  @@map("PhieuLabo")
+}
+
+// ─── Bảng 23: CongNoLabo ─────────────────────────────────────────────────────
+
+model CongNoLabo {
+  maCNL        String          @id @db.VarChar(20)
+  maNCC        String          @db.VarChar(20)
+  maPL         String          @db.VarChar(20)
+  soTienNo     Decimal         @db.Decimal(15, 2)
+  ngayPhatSinh DateTime        @db.Date
+  ngayHen      DateTime?       @db.Date
+  ngayThu      DateTime?       @db.Date
+  trangThai    TrangThaiCongNo @default(ChuaThu)
+  ghiChu       String?         @db.Text
+
+  nhaCungCap NhaCungCap @relation(fields: [maNCC], references: [maNCC])
+  phieuLabo  PhieuLabo  @relation(fields: [maPL], references: [maPL])
+
+  @@map("CongNoLabo")
+}
+
+// ─── Bảng 24: ThanhToan ──────────────────────────────────────────────────────
+
+model ThanhToan {
+  maTT           String              @id @db.VarChar(20)
+  maPK           String              @db.VarChar(20)
+  maNV           String              @db.VarChar(20)
+  tongTienDichVu Decimal             @db.Decimal(15, 2)
+  tongTienThuoc  Decimal             @db.Decimal(15, 2)
+  tongTien       Decimal             @db.Decimal(15, 2)
+  giamGia        Decimal             @default(0) @db.Decimal(15, 2)
+  lyDoGiamGia    String?             @db.VarChar(255)
+  thanhTienThuc  Decimal             @db.Decimal(15, 2)
+  daThanhToan    Decimal             @default(0) @db.Decimal(15, 2)
+  conLai         Decimal             @db.Decimal(15, 2)
+  phuongThuc     PhuongThucThanhToan
+  ngayThanhToan  DateTime            @default(now())
+  trangThai      TrangThaiThanhToan  @default(ChuaThanhToan)
+  ghiChu         String?             @db.Text
+
+  phieuKham PhieuKham  @relation(fields: [maPK], references: [maPK])
+  nhanVien  NhanVien   @relation(fields: [maNV], references: [maNV])
+  congNo    CongNo?
+  khoanThus KhoanThu[]
+
+  @@map("ThanhToan")
+}
+
+// ─── Bảng 25: CongNo ─────────────────────────────────────────────────────────
+
+model CongNo {
+  maCN         String          @id @db.VarChar(20)
+  maTT         String          @unique @db.VarChar(20)
+  soTienNo     Decimal         @db.Decimal(15, 2)
+  ngayPhatSinh DateTime        @db.Date
+  ngayHen      DateTime?       @db.Date
+  ngayThu      DateTime?       @db.Date
+  trangThai    TrangThaiCongNo @default(ChuaThu)
+  ghiChu       String?         @db.Text
+
+  thanhToan ThanhToan @relation(fields: [maTT], references: [maTT])
+
+  @@map("CongNo")
+}
+
+// ─── Bảng 26: KhoanThu ───────────────────────────────────────────────────────
+
+model KhoanThu {
+  maKT       Int                 @id @default(autoincrement())
+  maKhoanThu String              @db.VarChar(20)
+  maTT       String?             @db.VarChar(20)
+  maNV       String              @db.VarChar(20)
+  soTien     Decimal             @db.Decimal(15, 2)
+  phuongThuc PhuongThucThanhToan
+  ngay       DateTime            @db.Date
+  ghiChu     String?             @db.VarChar(255)
+
+  danhMucKhoanThu DanhMucKhoanThu @relation(fields: [maKhoanThu], references: [maKhoanThu])
+  thanhToan       ThanhToan?      @relation(fields: [maTT], references: [maTT])
+  nhanVien        NhanVien        @relation(fields: [maNV], references: [maNV])
+
+  @@map("KhoanThu")
+}
+
+// ─── Bảng 27: KhoanChi ───────────────────────────────────────────────────────
+
+model KhoanChi {
+  maKC          Int                 @id @default(autoincrement())
+  maKhoanChi    String              @db.VarChar(20)
+  maNV          String              @db.VarChar(20)
+  soTien        Decimal             @db.Decimal(15, 2)
+  phuongThuc    PhuongThucThanhToan
+  ngay          DateTime            @db.Date
+  hoaDonChungTu String?             @db.VarChar(50)
+  ghiChu        String?             @db.VarChar(255)
+
+  danhMucKhoanChi DanhMucKhoanChi @relation(fields: [maKhoanChi], references: [maKhoanChi])
+  nhanVien        NhanVien        @relation(fields: [maNV], references: [maNV])
+
+  @@map("KhoanChi")
+}
+
+// ─── Bảng 28: VatTieu ────────────────────────────────────────────────────────
+
+model VatTieu {
+  maVT        String    @id @db.VarChar(20)
+  maNhom      String?   @db.VarChar(20)
+  maNCC       String?   @db.VarChar(20)
+  tenVT       String    @db.VarChar(150)
+  donViTinh   String    @db.VarChar(20)
+  tonKho      Int       @default(0)
+  tonToiThieu Int
+  giaNhap     Decimal   @db.Decimal(15, 2)
+  viTriLuu    String?   @db.VarChar(100)
+  hanSuDung   DateTime? @db.Date
+
+  danhMucVatTieu  DanhMucVatTieu?  @relation(fields: [maNhom], references: [maNhom])
+  nhaCungCap      NhaCungCap?      @relation(fields: [maNCC], references: [maNCC])
+  chiTietNhapKhos ChiTietNhapKho[]
+  chiTietXuatKhos ChiTietXuatKho[]
+
+  @@map("VatTieu")
+}
+
+// ─── Bảng 29: PhieuNhapKho ───────────────────────────────────────────────────
+
+model PhieuNhapKho {
+  maNK       String   @id @db.VarChar(20)
+  maNV       String   @db.VarChar(20)
+  maNCC      String?  @db.VarChar(20)
+  ngayNhap   DateTime @default(now())
+  soHoaDon   String?  @db.VarChar(50)
+  tongGiaTri Decimal  @db.Decimal(15, 2)
+  ghiChu     String?  @db.Text
+
+  nhanVien        NhanVien         @relation(fields: [maNV], references: [maNV])
+  nhaCungCap      NhaCungCap?      @relation(fields: [maNCC], references: [maNCC])
+  chiTietNhapKhos ChiTietNhapKho[]
+
+  @@map("PhieuNhapKho")
+}
+
+// ─── Bảng 30: ChiTietNhapKho ─────────────────────────────────────────────────
+
+model ChiTietNhapKho {
+  maCTNK    String    @id @db.VarChar(20)
+  maNK      String    @db.VarChar(20)
+  maVT      String    @db.VarChar(20)
+  soLuong   Int
+  donGia    Decimal   @db.Decimal(15, 2)
+  thanhTien Decimal   @db.Decimal(15, 2)
+  hanSuDung DateTime? @db.Date
+
+  phieuNhapKho PhieuNhapKho @relation(fields: [maNK], references: [maNK])
+  vatTieu      VatTieu      @relation(fields: [maVT], references: [maVT])
+
+  @@map("ChiTietNhapKho")
+}
+
+// ─── Bảng 31: PhieuXuatKho ───────────────────────────────────────────────────
+
+model PhieuXuatKho {
+  maXK     String      @id @db.VarChar(20)
+  maNV     String      @db.VarChar(20)
+  maPK     String?     @db.VarChar(20)
+  ngayXuat DateTime    @default(now())
+  lyDo     LyDoXuatKho
+  ghiChu   String?     @db.Text
+
+  nhanVien        NhanVien         @relation(fields: [maNV], references: [maNV])
+  phieuKham       PhieuKham?       @relation(fields: [maPK], references: [maPK])
+  chiTietXuatKhos ChiTietXuatKho[]
+
+  @@map("PhieuXuatKho")
+}
+
+// ─── Bảng 32: ChiTietXuatKho ─────────────────────────────────────────────────
+
+model ChiTietXuatKho {
+  maCTXK  String  @id @db.VarChar(20)
+  maXK    String  @db.VarChar(20)
+  maVT    String  @db.VarChar(20)
+  soLuong Int
+  donGia  Decimal @db.Decimal(15, 2)
+  ghiChu  String? @db.VarChar(255)
+
+  phieuXuatKho PhieuXuatKho @relation(fields: [maXK], references: [maXK])
+  vatTieu      VatTieu      @relation(fields: [maVT], references: [maVT])
+
+  @@map("ChiTietXuatKho")
+}
+
+// ─── Bảng 33: SystemLog ──────────────────────────────────────────────────────
+
+model SystemLog {
+  id        String   @id @default(cuid())
+  maTK      String?  @db.VarChar(20)
+  action    String   @db.VarChar(20)
+  entity    String   @db.VarChar(100)
+  details   Json?
+  timestamp DateTime @default(now())
+  ipAddress String?  @db.VarChar(50)
+
+  taiKhoan TaiKhoan? @relation(fields: [maTK], references: [maTK])
+
+  @@map("SystemLog")
+}
+
+// ─── Bảng 34: LichLamViec ────────────────────────────────────────────────────
+
+model LichLamViec {
+  maLich      String        @id @db.VarChar(20)
+  maNV        String        @db.VarChar(20)
+  ngayLamViec DateTime      @db.Date
+  caLamViec   CaLamViec
+  trangThai   TrangThaiLich @default(DaNhan)
+  ghiChu      String?       @db.VarChar(255)
+
+  nhanVien NhanVien @relation(fields: [maNV], references: [maNV])
+
+  @@unique([maNV, ngayLamViec])
+  @@map("LichLamViec")
+}
+
+// ─── Bảng 35: ChamCong ───────────────────────────────────────────────────────
+
+model ChamCong {
+  maCC         String            @id @db.VarChar(20)
+  maNV         String            @db.VarChar(20)
+  ngayChamCong DateTime          @db.Date
+  gioVao       DateTime?
+  gioRa        DateTime?
+  trangThai    TrangThaiChamCong @default(HopLe)
+  ghiChu       String?           @db.VarChar(255)
+
+  nhanVien NhanVien @relation(fields: [maNV], references: [maNV])
+
+  @@map("ChamCong")
+}
+
+// ─── Bảng 36: NgayPhep ───────────────────────────────────────────────────────
+
+model NgayPhep {
+  maNP           String             @id @db.VarChar(20)
+  maNV           String             @db.VarChar(20)
+  loaiPhep       LoaiPhep
+  tuNgay         DateTime           @db.Date
+  denNgay        DateTime           @db.Date
+  lyDo           String?            @db.Text
+  trangThaiDuyet TrangThaiDuyetPhep @default(ChoDuyet)
+  ngayNop        DateTime           @default(now())
+  nguoiDuyet     String?            @db.VarChar(20)
+
+  nhanVien NhanVien @relation(fields: [maNV], references: [maNV])
+
+  @@map("NgayPhep")
+}

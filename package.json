@@ -1,0 +1,23 @@
+{
+  "name": "dental-clinic",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter @dental/web dev",
+    "build": "pnpm --filter @dental/web build",
+    "type-check": "pnpm --filter @dental/web type-check"
+  },
+  "engines": {
+    "node": ">=20",
+    "pnpm": ">=9"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@nestjs/core",
+      "@prisma/client",
+      "@prisma/engines",
+      "prisma",
+      "sharp",
+      "unrs-resolver"
+    ]
+  }
+}
