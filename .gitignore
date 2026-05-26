@@ -7,3 +7,4 @@ apps/web/.next/
 # Environment files
 .env
 apps/api/.env
+packages/database/.env
