@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
   Post,
@@ -21,6 +22,11 @@ if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true })
 @Controller('treatment-records')
 export class TreatmentsController {
   constructor(private readonly svc: TreatmentsService) {}
+
+  @Get('procedures')
+  listProcedures() {
+    return this.svc.listProcedures()
+  }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)

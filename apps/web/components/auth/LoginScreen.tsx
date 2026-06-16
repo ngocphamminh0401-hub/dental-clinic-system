@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Stethoscope, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react'
 import { useAuthStore } from '@/store/auth.store'
 
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api'
+const BASE = '/api'
 
 export function LoginScreen() {
   const setAuth = useAuthStore((s) => s.setAuth)

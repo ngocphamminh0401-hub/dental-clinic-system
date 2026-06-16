@@ -15,20 +15,41 @@ export class PatientsService {
 
   async create(dto: CreatePatientDto) {
     const maBN = `BN${randomBytes(4).toString('hex').toUpperCase()}`
-    return this.prisma.benhNhan.create({
-      data: {
-        maBN,
-        hoTen: dto.hoTen,
-        gioiTinh: dto.gioiTinh,
-        ngaySinh: dto.ngaySinh ? new Date(dto.ngaySinh) : null,
-        diaChi: dto.diaChi,
-        soDienThoai: dto.soDienThoai,
-        email: dto.email,
-        ngheNghiep: dto.ngheNghiep,
-        nguoiLienHe: dto.nguoiLienHe,
-        sdtNguoiLienHe: dto.sdtNguoiLienHe,
-        maTK: dto.maTK,
-      },
+
+    return this.prisma.$transaction(async (tx) => {
+      const patient = await tx.benhNhan.create({
+        data: {
+          maBN,
+          hoTen: dto.hoTen,
+          gioiTinh: dto.gioiTinh,
+          ngaySinh: dto.ngaySinh ? new Date(dto.ngaySinh) : null,
+          diaChi: dto.diaChi,
+          soDienThoai: dto.soDienThoai,
+          email: dto.email,
+          ngheNghiep: dto.ngheNghiep,
+          nguoiLienHe: dto.nguoiLienHe,
+          sdtNguoiLienHe: dto.sdtNguoiLienHe,
+          maTK: dto.maTK,
+        },
+      })
+
+      if (dto.tienSuBenh && Object.values(dto.tienSuBenh).some(Boolean)) {
+        const maTS = `TS${randomBytes(4).toString('hex').toUpperCase()}`
+        await tx.tienSuBenh.create({
+          data: {
+            maTS,
+            maBN: patient.maBN,
+            ngayGhi: new Date(),
+            loaiBenh: dto.tienSuBenh.loaiBenh ?? null,
+            moTa: dto.tienSuBenh.moTa ?? null,
+            diUng: dto.tienSuBenh.diUng ?? null,
+            dangDieuTri: dto.tienSuBenh.dangDieuTri ?? null,
+            thuocDangDung: dto.tienSuBenh.thuocDangDung ?? null,
+          },
+        })
+      }
+
+      return patient
     })
   }
 
@@ -144,13 +165,27 @@ export class PatientsService {
 
   async update(maBN: string, dto: UpdatePatientDto) {
     await this.findOne(maBN)
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { tienSuBenh: _ts, ...fields } = dto
     return this.prisma.benhNhan.update({
       where: { maBN },
       data: {
-        ...dto,
+        ...fields,
         ngaySinh: dto.ngaySinh ? new Date(dto.ngaySinh) : undefined,
       },
     })
+  }
+
+  async remove(maBN: string) {
+    const patient = await this.prisma.benhNhan.findUnique({
+      where: { maBN },
+      include: { _count: { select: { phieuKhams: true } } },
+    })
+    if (!patient) throw new NotFoundException(`Không tìm thấy bệnh nhân: ${maBN}`)
+    if (patient._count.phieuKhams > 0) {
+      throw new Error(`CANNOT_DELETE:${patient._count.phieuKhams}`)
+    }
+    return this.prisma.benhNhan.delete({ where: { maBN } })
   }
 
   // ─── Kiểm tra dị ứng thuốc ────────────────────────────────────────────────

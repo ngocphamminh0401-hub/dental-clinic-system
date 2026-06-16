@@ -50,6 +50,7 @@ export interface SupplierItem {
   maNCC: string
   tenNCC: string
   loai: string
+  duNo?: number
 }
 
 // ─── Receipt (Phiếu nhập kho) ────────────────────────────────────────────────
@@ -85,6 +86,9 @@ export interface ReceiptListResult {
   items: ReceiptItem[]
 }
 
+export type HinhThucThanhToan = 'toanBo' | 'motPhan' | 'ghiNo'
+export type PhuongThucThanhToan = 'TienMat' | 'ChuyenKhoan' | 'The' | 'Khac'
+
 export interface CreateReceiptPayload {
   maNV: string
   maNCC?: string
@@ -97,6 +101,55 @@ export interface CreateReceiptPayload {
     donGia: number
     hanSuDung?: string
   }>
+  hinhThucThanhToan?: HinhThucThanhToan
+  soTienThanhToan?: number
+  phuongThuc?: PhuongThucThanhToan
+}
+
+export interface MonthlyStatRow {
+  thang: string
+  tongNhap: number
+  tongXuat: number
+}
+
+export interface GroupStatRow {
+  tenNhom: string
+  soMat: number
+  giaTri: number
+}
+
+export interface Top5SupplyRow {
+  maVT: string
+  tenVT: string
+  tongXuat: number
+}
+
+export type ChartPeriod = '30d' | 'quarter' | 'year'
+
+export interface SupplyStockInfo {
+  maVT: string
+  tenVT: string
+  tonKho: number
+  donViTinh: string
+  tonToiThieu: number
+}
+
+export interface PayDebtPayload {
+  soTien: number
+  phuongThuc: PhuongThucThanhToan
+  maNV: string
+  ghiChu?: string
+}
+
+export interface CreateSupplyPayload {
+  maVT: string
+  tenVT: string
+  donViTinh: string
+  tonToiThieu: number
+  giaNhap: number
+  maNhom?: string
+  maNCC?: string
+  viTriLuu?: string
 }
 
 // ─── Issue (Phiếu xuất kho) ──────────────────────────────────────────────────

@@ -10,7 +10,7 @@ export interface AppointmentItem {
   ghiChu: string | null
   thoiGianDuKien: number
   trangThai: TrangThaiLichHen
-  benhNhan?: { maBN: string; hoTen: string; soDienThoai: string | null }
+  benhNhan?: { maBN: string; hoTen: string; soDienThoai: string | null; diaChi: string | null }
   nhanVien?: { maNV: string; hoTen: string; chucVu: string }
 }
 

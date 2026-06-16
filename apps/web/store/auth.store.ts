@@ -8,6 +8,7 @@ export interface AuthUser {
   tenDangNhap: string
   vaiTro: 'admin' | 'bacsi' | 'letan' | 'ketoan' | 'kithuat'
   hoTen: string
+  maNV: string | null
 }
 
 interface AuthState {

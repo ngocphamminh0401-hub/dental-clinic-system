@@ -9,7 +9,9 @@ interface WorkspaceStore {
   tabs: WorkspaceTab[]
   activeTabId: string | null
   activeModuleId: ModuleId
-  selectionCount: number   // rows selected in active view → enables toolbar buttons
+  selectionCount: number
+  pendingAction: string | null
+  isRefreshing: boolean
 
   // ─── Actions ────────────────────────────────────────────────────────────────
   openTab: (config: Omit<WorkspaceTab, 'id' | 'isDirty'>) => void
@@ -19,6 +21,9 @@ interface WorkspaceStore {
   markDirty: (id: string, dirty: boolean) => void
   setSelectionCount: (n: number) => void
   updateTabTitle: (id: string, title: string) => void
+  triggerAction: (action: string) => void
+  clearAction: () => void
+  setRefreshing: (v: boolean) => void
 }
 
 const DASHBOARD_TAB: WorkspaceTab = {
@@ -35,6 +40,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   activeTabId: DASHBOARD_TAB.id,
   activeModuleId: 'dashboard',
   selectionCount: 0,
+  pendingAction: null,
+  isRefreshing: false,
 
   // ── openTab ────────────────────────────────────────────────────────────────
   openTab: (config) => {
@@ -94,6 +101,20 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   // ── activateModule ─────────────────────────────────────────────────────────
   activateModule: (moduleId) => {
     const { tabs } = get()
+    const mod = MODULES.find(m => m.id === moduleId)
+    if (!mod) return
+
+    // For noDefaultTab modules (e.g. catalog): find the most recently opened
+    // sub-view tab; if none, just switch the ribbon context without opening a tab.
+    if (mod.noDefaultTab) {
+      const subViewTab = [...tabs].reverse().find(t => t.moduleId === moduleId)
+      if (subViewTab) {
+        set({ activeTabId: subViewTab.id, activeModuleId: moduleId, selectionCount: 0 })
+      } else {
+        set({ activeModuleId: moduleId, selectionCount: 0 })
+      }
+      return
+    }
 
     // Switch to existing open tab for this module
     const existing = tabs.find(t => t.moduleId === moduleId)
@@ -103,9 +124,6 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     }
 
     // Open default tab
-    const mod = MODULES.find(m => m.id === moduleId)
-    if (!mod) return
-
     get().openTab({
       title: mod.defaultTabTitle,
       moduleId,
@@ -128,4 +146,9 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     set(s => ({
       tabs: s.tabs.map(t => (t.id === id ? { ...t, title } : t)),
     })),
+
+  // ── triggerAction / clearAction ───────────────────────────────────────────
+  triggerAction: (action) => set({ pendingAction: action }),
+  clearAction: () => set({ pendingAction: null }),
+  setRefreshing: (v) => set({ isRefreshing: v }),
 }))

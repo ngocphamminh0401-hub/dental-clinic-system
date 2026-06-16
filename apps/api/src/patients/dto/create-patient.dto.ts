@@ -7,12 +7,37 @@ import {
   MaxLength,
   MinLength,
   Matches,
+  ValidateNested,
 } from 'class-validator'
+import { Type } from 'class-transformer'
 
 export enum GioiTinh {
   Nam = 'Nam',
   Nu = 'Nu',
   Khac = 'Khac',
+}
+
+export class CreateTienSuBenhDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  loaiBenh?: string
+
+  @IsOptional()
+  @IsString()
+  moTa?: string
+
+  @IsOptional()
+  @IsString()
+  diUng?: string
+
+  @IsOptional()
+  @IsString()
+  dangDieuTri?: string
+
+  @IsOptional()
+  @IsString()
+  thuocDangDung?: string
 }
 
 export class CreatePatientDto {
@@ -61,4 +86,9 @@ export class CreatePatientDto {
   @IsOptional()
   @IsString()
   maTK?: string
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CreateTienSuBenhDto)
+  tienSuBenh?: CreateTienSuBenhDto
 }

@@ -1,5 +1,6 @@
 import {
   IsArray,
+  IsEnum,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -8,6 +9,9 @@ import {
   ValidateNested,
 } from 'class-validator'
 import { Type } from 'class-transformer'
+import { PhuongThucThanhToan } from '@prisma/client'
+
+export type HinhThucThanhToan = 'toanBo' | 'motPhan' | 'ghiNo'
 
 export class ChiTietNhapDto {
   @IsString()
@@ -54,4 +58,19 @@ export class CreateReceiptDto {
   @ValidateNested({ each: true })
   @Type(() => ChiTietNhapDto)
   chiTiet: ChiTietNhapDto[]
+
+  // ── Thanh toán ──────────────────────────────────────────────────────────────
+  @IsEnum(['toanBo', 'motPhan', 'ghiNo'])
+  @IsOptional()
+  hinhThucThanhToan?: HinhThucThanhToan
+
+  @IsNumber()
+  @Type(() => Number)
+  @Min(0)
+  @IsOptional()
+  soTienThanhToan?: number
+
+  @IsEnum(PhuongThucThanhToan)
+  @IsOptional()
+  phuongThuc?: PhuongThucThanhToan
 }

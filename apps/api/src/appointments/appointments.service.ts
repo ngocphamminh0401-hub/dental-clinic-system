@@ -35,7 +35,7 @@ export class AppointmentsService {
       include: this.baseIncludes(),
     })
 
-    await this.queue.addReminderJob(appointment)
+    this.queue.addReminderJob(appointment).catch(() => {/* Redis optional */})
     return appointment
   }
 
@@ -47,6 +47,8 @@ export class AppointmentsService {
       if (query.start) where.ngayGio.gte = new Date(query.start)
       if (query.end) where.ngayGio.lte = new Date(query.end)
     }
+
+    if (query.maBN) where.maBN = query.maBN
 
     return this.prisma.lichHen.findMany({
       where,
@@ -88,14 +90,39 @@ export class AppointmentsService {
     })
 
     if (dto.ngayGio) {
-      await this.queue.addReminderJob(updated)
+      this.queue.addReminderJob(updated).catch(() => {/* Redis optional */})
     }
 
     if (dto.trangThai === TrangThaiLichHen.HOAN_TAT && current.trangThai !== TrangThaiLichHen.HOAN_TAT) {
-      await this.queue.addFollowUpJob(updated)
+      this.queue.addFollowUpJob(updated).catch(() => {/* Redis optional */})
     }
 
     return updated
+  }
+
+  async confirm(maLH: string, ghiChuNV?: string) {
+    const appt = await this.prisma.lichHen.findUnique({ where: { maLH } })
+    if (!appt) throw new NotFoundException(`Không tìm thấy lịch hẹn: ${maLH}`)
+
+    const stamp = new Date().toLocaleString('vi-VN')
+    const note = ghiChuNV
+      ? `[Đã xác nhận lúc ${stamp}] ${ghiChuNV}`
+      : `[Đã xác nhận lúc ${stamp}]`
+    const newGhiChu = appt.ghiChu ? `${appt.ghiChu}\n${note}` : note
+
+    return this.prisma.lichHen.update({
+      where: { maLH },
+      data: { ghiChu: newGhiChu },
+      include: this.baseIncludes(),
+    })
+  }
+
+  async remind(maLH: string) {
+    const appt = await this.prisma.lichHen.findUnique({ where: { maLH } })
+    if (!appt) throw new NotFoundException(`Không tìm thấy lịch hẹn: ${maLH}`)
+
+    this.queue.addReminderJob({ ...appt }).catch(() => {/* Redis optional */})
+    return { ok: true, maLH }
   }
 
   async remove(maLH: string) {
@@ -123,24 +150,26 @@ export class AppointmentsService {
     thoiGianDuKien: number,
     excludeMaLH?: string,
   ) {
-    const newStart = ngayGio
     const newEnd = new Date(ngayGio.getTime() + thoiGianDuKien * 60 * 1000)
 
-    const rows = await this.prisma.$queryRaw<{ maLH: string }[]>(
-      Prisma.sql`
-        SELECT "maLH"
-        FROM "LichHen"
-        WHERE "maNV" = ${maNV}
-          AND "trangThai" <> ${TrangThaiLichHen.VANG_MAT}
-          AND "ngayGio" < ${newEnd}
-          AND ("ngayGio" + ("thoiGianDuKien" * INTERVAL '1 minute')) > ${newStart}
-          ${excludeMaLH ? Prisma.sql`AND "maLH" <> ${excludeMaLH}` : Prisma.empty}
-        LIMIT 1
-      `,
-    )
+    // Fetch candidates: same doctor, not absent, starts before new slot ends
+    const candidates = await this.prisma.lichHen.findMany({
+      where: {
+        maNV,
+        trangThai: { not: TrangThaiLichHen.VANG_MAT },
+        ngayGio: { lt: newEnd },
+        ...(excludeMaLH ? { maLH: { not: excludeMaLH } } : {}),
+      },
+      select: { maLH: true, ngayGio: true, thoiGianDuKien: true },
+    })
 
-    if (rows.length > 0) {
-      throw new ConflictException('Bac si da co lich hen trung gio')
+    const hasConflict = candidates.some((c) => {
+      const cEnd = new Date(c.ngayGio.getTime() + c.thoiGianDuKien * 60_000)
+      return cEnd > ngayGio
+    })
+
+    if (hasConflict) {
+      throw new ConflictException('Bác sĩ đã có lịch hẹn trùng giờ')
     }
   }
 

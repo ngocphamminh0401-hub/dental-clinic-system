@@ -8,3 +8,10 @@ apps/web/.next/
 .env
 apps/api/.env
 packages/database/.env
+
+# Runtime directories
+apps/api/uploads/
+apps/api/backups/
+
+# TypeScript build info
+*.tsbuildinfo

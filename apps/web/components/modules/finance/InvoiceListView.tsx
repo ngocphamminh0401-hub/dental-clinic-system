@@ -1,19 +1,20 @@
 'use client'
 
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Loader2,
   Receipt,
-  ReceiptText,
-  Landmark,
-  TrendingUp,
   CreditCard,
   RefreshCw,
+  Plus,
+  Pencil,
+  Trash2,
 } from 'lucide-react'
 import { format } from 'date-fns'
 import { financeApi } from '@/lib/api'
-import type { ThanhToanItem } from '@/types/finance'
+import { useWorkspaceStore } from '@/store/workspace.store'
+import type { KhoanChiItem, PhuongThucThanhToan, ThanhToanItem } from '@/types/finance'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -22,12 +23,20 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { BillingView } from './BillingView'
+import { useToast } from '@/components/ui/use-toast'
 import { DebtManagementView } from './DebtManagementView'
 import { RevenueDashboardView } from './RevenueDashboardView'
+import { FinanceDashboard } from './FinanceDashboard'
+import { InvoiceFormDialog } from './InvoiceFormDialog'
+import { PaymentFormDialog } from './PaymentFormDialog'
+import { DeleteInvoiceDialog } from './DeleteInvoiceDialog'
+
+// Hardcoded demo staff ID — in production this comes from auth context
+const STAFF_ID_DEMO = 'NV001'
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n)
@@ -45,16 +54,34 @@ const PHUONG_THUC_LABELS: Record<string, string> = {
   Khac: 'Khác',
 }
 
-type Tab = 'invoices' | 'debts' | 'revenue'
+type Tab = 'invoices' | 'debts' | 'revenue' | 'expenses'
 
 interface Props {
   tab?: { params?: Record<string, unknown> }
 }
 
+const emptyExpenseForm = () => ({
+  maKhoanChi: '',
+  soTien: 0,
+  phuongThuc: 'TienMat' as PhuongThucThanhToan,
+  ngay: new Date().toISOString().split('T')[0],
+  hoaDonChungTu: '',
+  ghiChu: '',
+})
+
 export function InvoiceListView({ tab }: Props) {
   const [activeTab, setActiveTab] = useState<Tab>('invoices')
-  const [showBillingDialog, setShowBillingDialog] = useState(false)
   const [selectedInvoice, setSelectedInvoice] = useState<ThanhToanItem | null>(null)
+  const [showInvoiceForm, setShowInvoiceForm] = useState(false)
+  const [editingInvoice, setEditingInvoice] = useState<ThanhToanItem | null>(null)
+  const [showPaymentForm, setShowPaymentForm] = useState(false)
+  const [paymentInvoice, setPaymentInvoice] = useState<ThanhToanItem | null>(null)
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false)
+  const [deletingInvoice, setDeletingInvoice] = useState<ThanhToanItem | null>(null)
+
+  const { toast } = useToast()
+  const qc = useQueryClient()
+  const { pendingAction, clearAction, activeModuleId, setSelectionCount } = useWorkspaceStore()
 
   // Invoice list filters
   const [filterStatus, setFilterStatus] = useState('all')
@@ -78,47 +105,154 @@ export function InvoiceListView({ tab }: Props) {
     enabled: activeTab === 'invoices',
   })
 
-  const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
-    { id: 'invoices', label: 'Hóa đơn', icon: ReceiptText },
-    { id: 'debts', label: 'Công nợ', icon: Landmark },
-    { id: 'revenue', label: 'Doanh thu', icon: TrendingUp },
-  ]
+  // Expense (Phiếu chi) state
+  const [expenseFilterFrom, setExpenseFilterFrom] = useState('')
+  const [expenseFilterTo, setExpenseFilterTo] = useState('')
+  const [expenseAppliedFilter, setExpenseAppliedFilter] = useState({ tuNgay: '', denNgay: '' })
+  const [showExpenseDialog, setShowExpenseDialog] = useState(false)
+  const [editingExpense, setEditingExpense] = useState<KhoanChiItem | null>(null)
+  const [expForm, setExpForm] = useState(emptyExpenseForm())
+
+  const { data: expenseCategories } = useQuery({
+    queryKey: ['expense-categories'],
+    queryFn: () => financeApi.listExpenseCategories(),
+    enabled: activeTab === 'expenses',
+  })
+
+  const { data: expenseData, isLoading: expensesLoading, refetch: refetchExpenses } = useQuery({
+    queryKey: ['expenses', expenseAppliedFilter],
+    queryFn: () =>
+      financeApi.listExpenses({
+        tuNgay: expenseAppliedFilter.tuNgay || undefined,
+        denNgay: expenseAppliedFilter.denNgay || undefined,
+        limit: 50,
+      }),
+    enabled: activeTab === 'expenses',
+  })
+
+  const createExpenseMutation = useMutation({
+    mutationFn: financeApi.createExpense,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['expenses'] })
+      toast({ title: 'Đã thêm phiếu chi' })
+      setShowExpenseDialog(false)
+    },
+    onError: (e: Error) => toast({ title: 'Lỗi', description: e.message }),
+  })
+
+  const updateExpenseMutation = useMutation({
+    mutationFn: ({ maKC, payload }: { maKC: number; payload: Parameters<typeof financeApi.updateExpense>[1] }) =>
+      financeApi.updateExpense(maKC, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['expenses'] })
+      toast({ title: 'Đã cập nhật phiếu chi' })
+      setShowExpenseDialog(false)
+    },
+    onError: (e: Error) => toast({ title: 'Lỗi', description: e.message }),
+  })
+
+  const deleteExpenseMutation = useMutation({
+    mutationFn: financeApi.deleteExpense,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['expenses'] })
+      toast({ title: 'Đã xóa phiếu chi' })
+    },
+    onError: (e: Error) => toast({ title: 'Lỗi', description: e.message }),
+  })
+
+  const openAddExpense = () => {
+    setEditingExpense(null)
+    setExpForm({ ...emptyExpenseForm(), maKhoanChi: expenseCategories?.[0]?.maKhoanChi ?? '' })
+    setShowExpenseDialog(true)
+  }
+
+  const openEditExpense = (item: KhoanChiItem) => {
+    setEditingExpense(item)
+    setExpForm({
+      maKhoanChi: item.maKhoanChi,
+      soTien: item.soTien,
+      phuongThuc: item.phuongThuc,
+      ngay: item.ngay.split('T')[0],
+      hoaDonChungTu: item.hoaDonChungTu ?? '',
+      ghiChu: item.ghiChu ?? '',
+    })
+    setShowExpenseDialog(true)
+  }
+
+  const handleSaveExpense = () => {
+    if (!expForm.maKhoanChi || expForm.soTien <= 0 || !expForm.ngay) return
+    const payload = {
+      maKhoanChi: expForm.maKhoanChi,
+      maNV: STAFF_ID_DEMO,
+      soTien: expForm.soTien,
+      phuongThuc: expForm.phuongThuc,
+      ngay: expForm.ngay,
+      hoaDonChungTu: expForm.hoaDonChungTu || undefined,
+      ghiChu: expForm.ghiChu || undefined,
+    }
+    if (editingExpense) {
+      updateExpenseMutation.mutate({ maKC: editingExpense.maKC, payload })
+    } else {
+      createExpenseMutation.mutate(payload)
+    }
+  }
+
+  const handleDeleteExpense = (item: KhoanChiItem) => {
+    if (!window.confirm(`Xóa phiếu chi #${item.maKC}?`)) return
+    deleteExpenseMutation.mutate(item.maKC)
+  }
+
+  // ── Toolbar action handler ────────────────────────────────────────────────
+  useEffect(() => {
+    if (!pendingAction || activeModuleId !== 'finance') return
+    clearAction()
+
+    switch (pendingAction) {
+      case 'add':
+        setEditingInvoice(null)
+        setShowInvoiceForm(true)
+        break
+      case 'edit':
+        if (!selectedInvoice) break
+        setEditingInvoice(selectedInvoice)
+        setShowInvoiceForm(true)
+        break
+      case 'delete':
+        if (!selectedInvoice) break
+        setDeletingInvoice(selectedInvoice)
+        setShowDeleteDialog(true)
+        break
+      case 'pay':
+        if (!selectedInvoice) break
+        if (selectedInvoice.trangThai === 'DaThanhToan') {
+          toast({ title: 'Hóa đơn đã thanh toán đầy đủ' })
+          break
+        }
+        setPaymentInvoice(selectedInvoice)
+        setShowPaymentForm(true)
+        break
+      case 'invoices':
+        setActiveTab('invoices')
+        break
+      case 'debt':
+        setActiveTab('debts')
+        break
+      case 'revenue':
+        setActiveTab('revenue')
+        break
+      case 'expenses':
+        setActiveTab('expenses')
+        break
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAction])
 
   return (
     <div className="h-full flex flex-col">
-      {/* Internal tab bar */}
-      <div className="bg-white border-b flex items-center gap-0 px-3 pt-2">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setActiveTab(t.id)}
-            className={[
-              'flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium rounded-t border border-b-0 mr-0.5 transition-colors',
-              activeTab === t.id
-                ? 'bg-amber-50 border-amber-300 text-amber-700'
-                : 'bg-slate-100 border-slate-200 text-slate-500 hover:bg-white hover:text-slate-700',
-            ].join(' ')}
-          >
-            <t.icon className="h-3.5 w-3.5" />
-            {t.label}
-          </button>
-        ))}
-
-        {activeTab === 'invoices' && (
-          <Button
-            size="sm"
-            className="ml-auto mb-1 h-7 text-xs bg-amber-600 hover:bg-amber-700"
-            onClick={() => setShowBillingDialog(true)}
-          >
-            <ReceiptText className="h-3.5 w-3.5 mr-1" />
-            Tạo hóa đơn
-          </Button>
-        )}
-      </div>
-
       {/* Tab content */}
       {activeTab === 'invoices' && (
         <div className="flex-1 flex flex-col overflow-hidden">
+          <FinanceDashboard />
           {/* Filter row */}
           <div className="bg-white border-b px-3 py-2 flex items-end gap-2 flex-wrap">
             <div className="space-y-0.5">
@@ -191,7 +325,10 @@ export function InvoiceListView({ tab }: Props) {
                   size="sm"
                   variant="outline"
                   className="text-xs mt-1"
-                  onClick={() => setShowBillingDialog(true)}
+                  onClick={() => {
+                    setEditingInvoice(null)
+                    setShowInvoiceForm(true)
+                  }}
                 >
                   Tạo hóa đơn mới
                 </Button>
@@ -219,9 +356,11 @@ export function InvoiceListView({ tab }: Props) {
                     return (
                       <tr
                         key={inv.maTT}
-                        onClick={() =>
-                          setSelectedInvoice(isSelected ? null : inv)
-                        }
+                        onClick={() => {
+                          const next = isSelected ? null : inv
+                          setSelectedInvoice(next)
+                          setSelectionCount(next ? 1 : 0)
+                        }}
                         className={[
                           'cursor-pointer border-b transition-colors',
                           isSelected
@@ -261,20 +400,47 @@ export function InvoiceListView({ tab }: Props) {
                           </Badge>
                         </td>
                         <td className="px-3 py-2.5 text-center">
-                          {inv.trangThai === 'No' && inv.congNo && (
+                          <div className="flex items-center justify-center gap-1">
+                            {inv.trangThai !== 'DaThanhToan' && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-6 text-[11px] px-2 border-amber-300 text-amber-700 hover:bg-amber-50"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setPaymentInvoice(inv)
+                                  setShowPaymentForm(true)
+                                }}
+                              >
+                                <CreditCard className="h-3 w-3 mr-0.5" />
+                                Thu tiền
+                              </Button>
+                            )}
                             <Button
                               size="sm"
-                              variant="outline"
-                              className="h-6 text-[11px] px-2 border-amber-300 text-amber-700 hover:bg-amber-50"
+                              variant="ghost"
+                              className="h-6 w-6 p-0 text-slate-500 hover:text-amber-700"
                               onClick={(e) => {
                                 e.stopPropagation()
-                                setActiveTab('debts')
+                                setEditingInvoice(inv)
+                                setShowInvoiceForm(true)
                               }}
                             >
-                              <CreditCard className="h-3 w-3 mr-0.5" />
-                              Thu nợ
+                              <Pencil className="h-3.5 w-3.5" />
                             </Button>
-                          )}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 w-6 p-0 text-slate-500 hover:text-red-600"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setDeletingInvoice(inv)
+                                setShowDeleteDialog(true)
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     )
@@ -319,22 +485,285 @@ export function InvoiceListView({ tab }: Props) {
         </div>
       )}
 
-      {/* Billing dialog */}
-      <Dialog open={showBillingDialog} onOpenChange={setShowBillingDialog}>
-        <DialogContent className="max-w-4xl h-[85vh] flex flex-col p-0">
-          <DialogHeader className="px-4 pt-4 pb-0 shrink-0">
+      {activeTab === 'expenses' && (
+        <div className="flex-1 flex flex-col overflow-hidden">
+          {/* Filter row */}
+          <div className="bg-white border-b px-3 py-2 flex items-end gap-2 flex-wrap">
+            <div className="space-y-0.5">
+              <Label className="text-[10px] text-slate-500">Từ ngày</Label>
+              <Input
+                type="date"
+                value={expenseFilterFrom}
+                onChange={(e) => setExpenseFilterFrom(e.target.value)}
+                className="h-7 text-xs w-36"
+              />
+            </div>
+            <div className="space-y-0.5">
+              <Label className="text-[10px] text-slate-500">Đến ngày</Label>
+              <Input
+                type="date"
+                value={expenseFilterTo}
+                onChange={(e) => setExpenseFilterTo(e.target.value)}
+                className="h-7 text-xs w-36"
+              />
+            </div>
+            <Button
+              size="sm"
+              className="h-7 text-xs"
+              onClick={() =>
+                setExpenseAppliedFilter({ tuNgay: expenseFilterFrom, denNgay: expenseFilterTo })
+              }
+            >
+              Lọc
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs"
+              onClick={() => refetchExpenses()}
+            >
+              <RefreshCw className="h-3 w-3" />
+            </Button>
+            <Button
+              size="sm"
+              className="ml-auto h-7 text-xs bg-amber-600 hover:bg-amber-700"
+              onClick={openAddExpense}
+            >
+              <Plus className="h-3.5 w-3.5 mr-1" />
+              Thêm phiếu chi
+            </Button>
+          </div>
+
+          {/* Expense table */}
+          <div className="flex-1 overflow-auto">
+            {expensesLoading ? (
+              <div className="h-full flex items-center justify-center text-slate-400">
+                <Loader2 className="h-5 w-5 animate-spin mr-2" />
+                <span className="text-sm">Đang tải...</span>
+              </div>
+            ) : !expenseData?.items.length ? (
+              <div className="h-full flex flex-col items-center justify-center text-slate-400 gap-2">
+                <Receipt className="h-10 w-10 opacity-20" />
+                <p className="text-sm">Chưa có phiếu chi nào</p>
+                <Button size="sm" variant="outline" className="text-xs mt-1" onClick={openAddExpense}>
+                  Thêm phiếu chi
+                </Button>
+              </div>
+            ) : (
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-slate-100 border-b z-10">
+                  <tr>
+                    <th className="text-left px-4 py-2.5 font-semibold text-slate-600">Mã</th>
+                    <th className="text-left px-3 py-2.5 font-semibold text-slate-600">Khoản chi</th>
+                    <th className="text-right px-3 py-2.5 font-semibold text-slate-600">Số tiền</th>
+                    <th className="text-center px-3 py-2.5 font-semibold text-slate-600">PT</th>
+                    <th className="text-center px-3 py-2.5 font-semibold text-slate-600">Ngày</th>
+                    <th className="text-left px-3 py-2.5 font-semibold text-slate-600">Chứng từ</th>
+                    <th className="text-left px-3 py-2.5 font-semibold text-slate-600">Người lập</th>
+                    <th className="px-3 py-2.5" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {expenseData.items.map((kc) => (
+                    <tr key={kc.maKC} className="border-b hover:bg-slate-50 transition-colors">
+                      <td className="px-4 py-2.5 font-mono text-slate-600">KC{kc.maKC}</td>
+                      <td className="px-3 py-2.5 text-slate-700">
+                        {kc.danhMucKhoanChi?.tenKhoanChi ?? kc.maKhoanChi}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-semibold text-red-600">
+                        {fmt(kc.soTien)}
+                      </td>
+                      <td className="px-3 py-2.5 text-center text-slate-500">
+                        {PHUONG_THUC_LABELS[kc.phuongThuc] ?? kc.phuongThuc}
+                      </td>
+                      <td className="px-3 py-2.5 text-center text-slate-500">
+                        {format(new Date(kc.ngay), 'dd/MM/yyyy')}
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-500">{kc.hoaDonChungTu ?? '—'}</td>
+                      <td className="px-3 py-2.5 text-slate-500">{kc.nhanVien?.hoTen ?? '—'}</td>
+                      <td className="px-3 py-2.5">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 w-6 p-0 text-slate-500 hover:text-amber-700"
+                            onClick={() => openEditExpense(kc)}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 w-6 p-0 text-slate-500 hover:text-red-600"
+                            onClick={() => handleDeleteExpense(kc)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {/* Footer */}
+          {expenseData && (
+            <div className="border-t bg-white px-4 py-2 flex items-center justify-between text-xs text-slate-500">
+              <span>{expenseData.total} phiếu chi</span>
+              <span>
+                Tổng chi:{' '}
+                <strong className="text-red-600">
+                  {fmt(expenseData.items.reduce((s, i) => s + i.soTien, 0))}
+                </strong>
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      <InvoiceFormDialog
+        open={showInvoiceForm}
+        onOpenChange={setShowInvoiceForm}
+        invoice={editingInvoice}
+        onSaved={(inv, collectNow) => {
+          setSelectedInvoice(null)
+          setSelectionCount(0)
+          if (collectNow) {
+            setPaymentInvoice(inv)
+            setShowPaymentForm(true)
+          }
+        }}
+      />
+
+      <PaymentFormDialog
+        open={showPaymentForm}
+        onOpenChange={setShowPaymentForm}
+        invoice={paymentInvoice}
+        onSuccess={() => {
+          setSelectedInvoice(null)
+          setSelectionCount(0)
+          toast({ title: 'Thu tiền thành công' })
+        }}
+      />
+
+      <DeleteInvoiceDialog
+        open={showDeleteDialog}
+        onOpenChange={setShowDeleteDialog}
+        invoice={deletingInvoice}
+        onDeleted={() => {
+          setSelectedInvoice(null)
+          setSelectionCount(0)
+          toast({ title: 'Đã xóa hóa đơn' })
+        }}
+      />
+
+      {/* Expense (Phiếu chi) dialog */}
+      <Dialog open={showExpenseDialog} onOpenChange={setShowExpenseDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
-              <ReceiptText className="h-4 w-4 text-amber-600" />
-              Tạo hóa đơn thanh toán
+              <Receipt className="h-4 w-4 text-amber-600" />
+              {editingExpense ? 'Cập nhật phiếu chi' : 'Thêm phiếu chi'}
             </DialogTitle>
           </DialogHeader>
-          <div className="flex-1 overflow-hidden">
-            <BillingView
-              onSuccess={(maTT) => {
-                setShowBillingDialog(false)
-              }}
-            />
+          <div className="space-y-3 py-1">
+            <div className="space-y-1">
+              <Label className="text-xs">Khoản chi</Label>
+              <Select
+                value={expForm.maKhoanChi}
+                onValueChange={(v) => setExpForm((f) => ({ ...f, maKhoanChi: v }))}
+              >
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder="Chọn khoản chi" />
+                </SelectTrigger>
+                <SelectContent>
+                  {expenseCategories?.map((c) => (
+                    <SelectItem key={c.maKhoanChi} value={c.maKhoanChi} className="text-xs">
+                      {c.tenKhoanChi}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Số tiền</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={expForm.soTien}
+                  onChange={(e) => setExpForm((f) => ({ ...f, soTien: Number(e.target.value) }))}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Phương thức</Label>
+                <Select
+                  value={expForm.phuongThuc}
+                  onValueChange={(v) => setExpForm((f) => ({ ...f, phuongThuc: v as PhuongThucThanhToan }))}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(PHUONG_THUC_LABELS).map(([k, label]) => (
+                      <SelectItem key={k} value={k} className="text-xs">
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Ngày chi</Label>
+                <Input
+                  type="date"
+                  value={expForm.ngay}
+                  onChange={(e) => setExpForm((f) => ({ ...f, ngay: e.target.value }))}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Số chứng từ</Label>
+                <Input
+                  value={expForm.hoaDonChungTu}
+                  onChange={(e) => setExpForm((f) => ({ ...f, hoaDonChungTu: e.target.value }))}
+                  className="h-8 text-xs"
+                  placeholder="Hóa đơn / chứng từ"
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Ghi chú</Label>
+              <Input
+                value={expForm.ghiChu}
+                onChange={(e) => setExpForm((f) => ({ ...f, ghiChu: e.target.value }))}
+                className="h-8 text-xs"
+              />
+            </div>
           </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setShowExpenseDialog(false)}>
+              Hủy
+            </Button>
+            <Button
+              size="sm"
+              className="bg-amber-600 hover:bg-amber-700"
+              onClick={handleSaveExpense}
+              disabled={
+                !expForm.maKhoanChi ||
+                expForm.soTien <= 0 ||
+                createExpenseMutation.isPending ||
+                updateExpenseMutation.isPending
+              }
+            >
+              {editingExpense ? 'Cập nhật' : 'Thêm'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

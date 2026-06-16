@@ -45,6 +45,17 @@ export class AppointmentsController {
     return this.svc.update(maLH, dto)
   }
 
+  @Post(':maLH/confirm')
+  confirm(@Param('maLH') maLH: string, @Body() body: { ghiChu?: string }) {
+    return this.svc.confirm(maLH, body.ghiChu)
+  }
+
+  @Post(':maLH/remind')
+  @HttpCode(HttpStatus.OK)
+  remind(@Param('maLH') maLH: string) {
+    return this.svc.remind(maLH)
+  }
+
   @Delete(':maLH')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@Param('maLH') maLH: string) {

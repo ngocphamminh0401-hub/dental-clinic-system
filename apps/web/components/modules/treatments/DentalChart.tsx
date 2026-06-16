@@ -25,6 +25,54 @@ const STATUS_LABELS: Record<ToothStatus, string> = {
   Khac: 'Khac',
 }
 
+const STATUS_DESCRIPTIONS: Record<ToothStatus, string> = {
+  BinhThuong: 'Răng khỏe mạnh, men răng nguyên vẹn, không có dấu hiệu sâu hoặc tổn thương.',
+  Sau: 'Răng có lỗ sâu (đốm tối) trên bề mặt men răng, cần điều trị để tránh lan rộng.',
+  Tram: 'Răng đã được hàn/trám bằng vật liệu composite hoặc amalgam tại vị trí tổn thương.',
+  Mat: 'Răng đã mất hoặc đã nhổ, để lại khoảng trống trên cung hàm.',
+  BocSu: 'Răng đã được bọc mão sứ để bảo vệ và phục hình.',
+  Khac: 'Tình trạng khác (lung lay, mọc lệch, viêm tủy...) - xem ghi chú chi tiết.',
+}
+
+// ─── Tooth condition illustration ─────────────────────────────────────────────
+
+function ToothIllustration({ status }: { status: ToothStatus }) {
+  const crown = 'M14 8 C14 2 38 2 38 8 L36 30 C35 35 17 35 16 30 Z'
+  const root = 'M21 34 L24 56 C24 60 20 62 17 58 L21 34 Z'
+
+  return (
+    <svg viewBox="0 0 52 64" className="h-24 w-20 shrink-0">
+      {/* base tooth shape */}
+      <path d={crown} fill="#F8FAFC" stroke="#94A3B8" strokeWidth={1.5} />
+      <path d={root} fill="#F8FAFC" stroke="#94A3B8" strokeWidth={1.5} />
+
+      {status === 'Sau' && (
+        <ellipse cx={26} cy={16} rx={6} ry={5} fill="#7C2D12" opacity={0.85} />
+      )}
+
+      {status === 'Tram' && (
+        <path d="M20 9 C20 6 32 6 33 10 L31 19 C30 21 22 21 21 19 Z" fill="#60A5FA" stroke="#3B82F6" strokeWidth={0.5} />
+      )}
+
+      {status === 'BocSu' && (
+        <path d={crown} fill="#FDE68A" stroke="#D97706" strokeWidth={1.5} />
+      )}
+
+      {status === 'Mat' && (
+        <>
+          <path d={crown} fill="#E5E7EB" stroke="#CBD5E1" strokeWidth={1.5} strokeDasharray="3 2" opacity={0.6} />
+          <line x1={14} y1={8} x2={38} y2={32} stroke="#EF4444" strokeWidth={2} />
+          <line x1={38} y1={8} x2={14} y2={32} stroke="#EF4444" strokeWidth={2} />
+        </>
+      )}
+
+      {status === 'Khac' && (
+        <text x={26} y={22} textAnchor="middle" fontSize={16} fontWeight="bold" fill="#7C3AED">?</text>
+      )}
+    </svg>
+  )
+}
+
 const TOOTH_PATHS: Record<string, { crown: string; root: string }> = {
   '11': {
     crown: 'M6 6 C6 2 18 2 18 6 L17 18 C16 20 8 20 7 18 Z',
@@ -151,6 +199,13 @@ export function DentalChart({
             <DialogTitle>Cap nhat rang {activeTooth?.viTriRang}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
+            <div className="flex items-center gap-3 rounded-lg border bg-slate-50 p-3">
+              <ToothIllustration status={draftStatus} />
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-slate-700">{STATUS_LABELS[draftStatus]}</p>
+                <p className="text-xs text-slate-500">{STATUS_DESCRIPTIONS[draftStatus]}</p>
+              </div>
+            </div>
             <div className="space-y-1">
               <label className="text-xs font-medium">Tinh trang</label>
               <Select value={draftStatus} onValueChange={(value) => setDraftStatus(value as ToothStatus)}>

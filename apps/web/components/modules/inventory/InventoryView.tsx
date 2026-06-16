@@ -1,80 +1,57 @@
 'use client'
 
 import { useState } from 'react'
-import {
-  LayoutDashboard,
-  Package,
-  PackageOpen,
-  PackageCheck,
-  History,
-  RefreshCw,
-} from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
+import { RefreshCw } from 'lucide-react'
 import { inventoryApi } from '@/lib/api'
+import { useWorkspaceStore } from '@/store/workspace.store'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { InventoryDashboard } from './InventoryDashboard'
 import { ItemCatalogView } from './ItemCatalogView'
 import { ReceiptForm } from './ReceiptForm'
 import { IssueForm } from './IssueForm'
+import type { WorkspaceTab } from '@/types'
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n)
 
-type Tab = 'dashboard' | 'catalog' | 'receipt' | 'issue' | 'history'
-
-interface Props {
-  tab?: { params?: Record<string, unknown> }
+const CK_TO_VIEW: Record<string, string> = {
+  'inventory-dashboard': 'dashboard',
+  'inventory-catalog':   'catalog',
+  'inventory-receipt':   'receipt',
+  'inventory-issue':     'issue',
+  'inventory-history':   'history',
 }
 
-export function InventoryView({ tab: _tab }: Props) {
-  const [activeTab, setActiveTab] = useState<Tab>('dashboard')
+interface Props {
+  tab: WorkspaceTab
+}
 
-  const tabs: {
-    id: Tab
-    label: string
-    icon: React.ElementType
-    badgeKey?: string
-  }[] = [
-    { id: 'dashboard', label: 'Tổng quan', icon: LayoutDashboard },
-    { id: 'catalog', label: 'Danh mục VT', icon: Package },
-    { id: 'receipt', label: 'Nhập kho', icon: PackageOpen },
-    { id: 'issue', label: 'Xuất kho', icon: PackageCheck },
-    { id: 'history', label: 'Lịch sử', icon: History },
-  ]
+export function InventoryView({ tab }: Props) {
+  const openTab = useWorkspaceStore((s) => s.openTab)
+  const view = CK_TO_VIEW[tab.componentKey] ?? 'dashboard'
+
+  const navigate = (target: string) => {
+    const ckMap: Record<string, { componentKey: string; title: string }> = {
+      dashboard: { componentKey: 'inventory-dashboard', title: 'Tổng quan kho' },
+      catalog:   { componentKey: 'inventory-catalog',   title: 'Danh mục vật tư' },
+      receipt:   { componentKey: 'inventory-receipt',   title: 'Nhập kho' },
+      issue:     { componentKey: 'inventory-issue',     title: 'Xuất kho' },
+      history:   { componentKey: 'inventory-history',   title: 'Lịch sử kho' },
+    }
+    const cfg = ckMap[target]
+    if (cfg) openTab({ title: cfg.title, moduleId: 'inventory', componentKey: cfg.componentKey, closeable: true })
+  }
 
   return (
-    <div className="h-full flex flex-col">
-      {/* Internal tab bar */}
-      <div className="bg-white border-b flex items-center gap-0 px-3 pt-2">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setActiveTab(t.id)}
-            className={[
-              'flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium rounded-t border border-b-0 mr-0.5 transition-colors',
-              activeTab === t.id
-                ? 'bg-orange-50 border-orange-300 text-orange-700'
-                : 'bg-slate-100 border-slate-200 text-slate-500 hover:bg-white hover:text-slate-700',
-            ].join(' ')}
-          >
-            <t.icon className="h-3.5 w-3.5" />
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Tab content */}
-      <div className="flex-1 overflow-hidden">
-        {activeTab === 'dashboard' && (
-          <InventoryDashboard onNavigate={(t) => setActiveTab(t as Tab)} />
-        )}
-        {activeTab === 'catalog' && <ItemCatalogView />}
-        {activeTab === 'receipt' && <ReceiptForm />}
-        {activeTab === 'issue' && <IssueForm />}
-        {activeTab === 'history' && <HistoryView />}
-      </div>
+    <div className="h-full overflow-hidden">
+      {view === 'dashboard' && <InventoryDashboard onNavigate={navigate} />}
+      {view === 'catalog'   && <ItemCatalogView />}
+      {view === 'receipt'   && <ReceiptForm />}
+      {view === 'issue'     && <IssueForm />}
+      {view === 'history'   && <HistoryView />}
     </div>
   )
 }

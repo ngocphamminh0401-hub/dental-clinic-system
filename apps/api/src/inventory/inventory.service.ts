@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common'
-import { LyDoXuatKho } from '@prisma/client'
+import { LoaiNhaCungCap, LyDoXuatKho, PhuongThucThanhToan } from '@prisma/client'
 import { randomBytes } from 'crypto'
 import { PrismaService } from '../prisma/prisma.service'
 import { CreateIssueDto } from './dto/create-issue.dto'
@@ -25,6 +25,18 @@ export interface ExpiringRow {
   soLuong: number
   hanSuDung: Date
   trangThai: 'expired' | 'expiring'
+}
+
+export interface MonthlyStatRow {
+  thang: string
+  tongNhap: number
+  tongXuat: number
+}
+
+export interface GroupStatRow {
+  tenNhom: string
+  soMat: number
+  giaTri: number
 }
 
 @Injectable()
@@ -49,8 +61,99 @@ export class InventoryService {
     }
   }
 
+  // ─── Chart: Monthly Import/Export ──────────────────────────────────────────
+
+  async getMonthlyStats(period: '30d' | 'quarter' | 'year' = 'year'): Promise<MonthlyStatRow[]> {
+    const intervalMap = { '30d': '30 days', quarter: '3 months', year: '12 months' }
+    const interval = intervalMap[period]
+    const groupFn = period === '30d' ? 'week' : 'month'
+    const labelFmt = period === '30d' ? 'DD/MM' : 'MM/YYYY'
+
+    const [nhapRows, xuatRows] = await Promise.all([
+      this.prisma.$queryRaw<Array<{ thang: string; tong: string; ts: Date }>>`
+        SELECT
+          TO_CHAR(DATE_TRUNC(${groupFn}, "ngayNhap"), ${labelFmt}) AS thang,
+          SUM("tongGiaTri"::numeric) AS tong,
+          DATE_TRUNC(${groupFn}, "ngayNhap") AS ts
+        FROM "PhieuNhapKho"
+        WHERE "ngayNhap" >= NOW() - CAST(${interval} AS INTERVAL)
+        GROUP BY DATE_TRUNC(${groupFn}, "ngayNhap")
+        ORDER BY DATE_TRUNC(${groupFn}, "ngayNhap")
+      `,
+      this.prisma.$queryRaw<Array<{ thang: string; tong: string; ts: Date }>>`
+        SELECT
+          TO_CHAR(DATE_TRUNC(${groupFn}, p."ngayXuat"), ${labelFmt}) AS thang,
+          SUM(ct."soLuong" * ct."donGia"::numeric) AS tong,
+          DATE_TRUNC(${groupFn}, p."ngayXuat") AS ts
+        FROM "ChiTietXuatKho" ct
+        JOIN "PhieuXuatKho" p ON ct."maXK" = p."maXK"
+        WHERE p."ngayXuat" >= NOW() - CAST(${interval} AS INTERVAL)
+        GROUP BY DATE_TRUNC(${groupFn}, p."ngayXuat")
+        ORDER BY DATE_TRUNC(${groupFn}, p."ngayXuat")
+      `,
+    ])
+
+    const map = new Map<string, MonthlyStatRow & { _ts: Date }>()
+    for (const r of nhapRows) {
+      map.set(r.thang, { thang: r.thang, tongNhap: Number(r.tong), tongXuat: 0, _ts: r.ts })
+    }
+    for (const r of xuatRows) {
+      const ex = map.get(r.thang)
+      if (ex) ex.tongXuat = Number(r.tong)
+      else map.set(r.thang, { thang: r.thang, tongNhap: 0, tongXuat: Number(r.tong), _ts: r.ts })
+    }
+
+    return Array.from(map.values())
+      .sort((a, b) => a._ts.getTime() - b._ts.getTime())
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      .map(({ _ts, ...rest }) => rest)
+  }
+
+  // ─── Chart: Top 5 most consumed supplies ──────────────────────────────────
+
+  async getTop5Supplies(period: '30d' | 'quarter' | 'year' = '30d'): Promise<
+    Array<{ maVT: string; tenVT: string; tongXuat: number }>
+  > {
+    const intervalMap = { '30d': '30 days', quarter: '3 months', year: '12 months' }
+    const interval = intervalMap[period]
+    return this.prisma.$queryRaw<Array<{ maVT: string; tenVT: string; tongXuat: number }>>`
+      SELECT
+        vt."maVT",
+        vt."tenVT",
+        CAST(SUM(cx."soLuong") AS INTEGER) AS "tongXuat"
+      FROM "ChiTietXuatKho" cx
+      JOIN "PhieuXuatKho" px ON cx."maXK" = px."maXK"
+      JOIN "VatTieu" vt ON cx."maVT" = vt."maVT"
+      WHERE px."ngayXuat" >= NOW() - CAST(${interval} AS INTERVAL)
+      GROUP BY vt."maVT", vt."tenVT"
+      ORDER BY "tongXuat" DESC
+      LIMIT 5
+    `
+  }
+
+  // ─── Chart: Supply by Group ────────────────────────────────────────────────
+
+  async getGroupStats(): Promise<GroupStatRow[]> {
+    const rows = await this.prisma.$queryRaw<
+      Array<{ tenNhom: string; soMat: string; giaTri: string }>
+    >`
+      SELECT
+        COALESCE(d."tenNhom", 'Chưa phân nhóm') AS "tenNhom",
+        COUNT(v."maVT")::text AS "soMat",
+        COALESCE(SUM(v."tonKho" * v."giaNhap"::numeric), 0)::text AS "giaTri"
+      FROM "VatTieu" v
+      LEFT JOIN "DanhMucVatTieu" d ON v."maNhom" = d."maNhom"
+      GROUP BY COALESCE(d."tenNhom", 'Chưa phân nhóm')
+      ORDER BY "giaTri" DESC
+    `
+    return rows.map((r) => ({
+      tenNhom: r.tenNhom,
+      soMat: Number(r.soMat),
+      giaTri: Number(r.giaTri),
+    }))
+  }
+
   // ─── Alert: Low Stock ─────────────────────────────────────────────────────
-  // Raw SQL needed to compare two columns (tonKho <= tonToiThieu)
 
   async getLowStockAlerts(): Promise<LowStockRow[]> {
     const [supplies, medicines] = await Promise.all([
@@ -185,13 +288,95 @@ export class InventoryService {
     }
   }
 
+  // ─── Supply: Create new ───────────────────────────────────────────────────
+
+  async createSupply(dto: import('./dto/create-supply.dto').CreateSupplyDto) {
+    const existing = await this.prisma.vatTieu.findUnique({ where: { maVT: dto.maVT } })
+    if (existing) throw new BadRequestException(`Mã vật tư đã tồn tại: ${dto.maVT}`)
+    const item = await this.prisma.vatTieu.create({
+      data: {
+        maVT: dto.maVT.trim().toUpperCase(),
+        tenVT: dto.tenVT.trim(),
+        donViTinh: dto.donViTinh.trim(),
+        tonToiThieu: dto.tonToiThieu,
+        giaNhap: dto.giaNhap,
+        maNhom: dto.maNhom || null,
+        maNCC: dto.maNCC || null,
+        viTriLuu: dto.viTriLuu || null,
+      },
+      include: { danhMucVatTieu: { select: { tenNhom: true } }, nhaCungCap: { select: { tenNCC: true } } },
+    })
+    return { ...item, giaNhap: Number(item.giaNhap), isLowStock: item.tonKho <= item.tonToiThieu }
+  }
+
+  // ─── Supply: Lookup by maVT ───────────────────────────────────────────────
+
+  async getSupplyStock(maVT: string) {
+    const vt = await this.prisma.vatTieu.findUnique({
+      where: { maVT },
+      select: { maVT: true, tenVT: true, tonKho: true, donViTinh: true, tonToiThieu: true },
+    })
+    if (!vt) throw new NotFoundException(`Mã vật tư không tồn tại: ${maVT}`)
+    return vt
+  }
+
   // ─── Suppliers ────────────────────────────────────────────────────────────
 
-  async listSuppliers() {
+  async listSuppliers(loai?: 'VatTu' | 'Labo') {
+    const inTypes: LoaiNhaCungCap[] =
+      loai === 'Labo'
+        ? [LoaiNhaCungCap.Labo, LoaiNhaCungCap.CaHai]
+        : [LoaiNhaCungCap.VatTu, LoaiNhaCungCap.CaHai]
     return this.prisma.nhaCungCap.findMany({
-      where: { loai: { in: ['VatTu', 'CaHai'] } },
-      select: { maNCC: true, tenNCC: true, loai: true },
+      where: { loai: { in: inTypes } },
+      select: { maNCC: true, tenNCC: true, loai: true, duNo: true },
       orderBy: { tenNCC: 'asc' },
+    })
+  }
+
+  // ─── Pay Supplier Debt ────────────────────────────────────────────────────
+
+  async paySupplierDebt(
+    maNCC: string,
+    soTien: number,
+    phuongThuc: PhuongThucThanhToan,
+    maNV: string,
+    ghiChu?: string,
+  ) {
+    const ncc = await this.prisma.nhaCungCap.findUnique({ where: { maNCC } })
+    if (!ncc) throw new NotFoundException(`Nhà cung cấp không tồn tại: ${maNCC}`)
+    if (soTien <= 0) throw new BadRequestException('Số tiền phải lớn hơn 0')
+    if (soTien > Number(ncc.duNo)) {
+      throw new BadRequestException(
+        `Số tiền trả nợ (${soTien}) vượt quá dư nợ hiện tại (${ncc.duNo})`,
+      )
+    }
+
+    // Ensure "Trả nợ NCC" expense category exists
+    await this.prisma.danhMucKhoanChi.upsert({
+      where: { maKhoanChi: 'KC-NCC' },
+      create: { maKhoanChi: 'KC-NCC', tenKhoanChi: 'Trả nợ nhà cung cấp', trangThai: 1 },
+      update: {},
+    })
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.khoanChi.create({
+        data: {
+          maKhoanChi: 'KC-NCC',
+          maNV,
+          soTien,
+          phuongThuc,
+          ngay: new Date(),
+          hoaDonChungTu: `Trả nợ NCC: ${ncc.tenNCC}`,
+          ghiChu: ghiChu ?? null,
+        },
+      })
+
+      return tx.nhaCungCap.update({
+        where: { maNCC },
+        data: { duNo: { decrement: soTien } },
+        select: { maNCC: true, tenNCC: true, duNo: true },
+      })
     })
   }
 
@@ -248,14 +433,13 @@ export class InventoryService {
     }
   }
 
-  // ─── Create Receipt (ACID) ────────────────────────────────────────────────
+  // ─── Create Receipt (ACID + payment logic) ────────────────────────────────
 
   async createReceipt(dto: CreateReceiptDto) {
     if (!dto.chiTiet.length) {
       throw new BadRequestException('Phiếu nhập phải có ít nhất 1 mặt hàng')
     }
 
-    // Validate all VatTieu exist before transaction
     const maVTs = [...new Set(dto.chiTiet.map((c) => c.maVT))]
     const existing = await this.prisma.vatTieu.findMany({
       where: { maVT: { in: maVTs } },
@@ -266,6 +450,13 @@ export class InventoryService {
     if (missing.length) {
       throw new NotFoundException(`Mã vật tư không tồn tại: ${missing.join(', ')}`)
     }
+
+    // Ensure "Mua vật tư" expense category exists
+    await this.prisma.danhMucKhoanChi.upsert({
+      where: { maKhoanChi: 'KC-VT' },
+      create: { maKhoanChi: 'KC-VT', tenKhoanChi: 'Mua vật tư kho', trangThai: 1 },
+      update: {},
+    })
 
     return this.prisma.$transaction(async (tx) => {
       const maNK = this.genId('NK')
@@ -301,10 +492,47 @@ export class InventoryService {
           },
         })
 
-        // Cộng tonKho
         await tx.vatTieu.update({
           where: { maVT: item.maVT },
           data: { tonKho: { increment: item.soLuong } },
+        })
+      }
+
+      // ── Thanh toán ────────────────────────────────────────────────────────
+      const hinh = dto.hinhThucThanhToan
+      if (hinh && hinh !== 'ghiNo' && dto.phuongThuc) {
+        const soTienPay =
+          hinh === 'toanBo'
+            ? tongGiaTri
+            : Math.min(dto.soTienThanhToan ?? 0, tongGiaTri)
+
+        if (soTienPay > 0) {
+          await tx.khoanChi.create({
+            data: {
+              maKhoanChi: 'KC-VT',
+              maNV: dto.maNV,
+              soTien: soTienPay,
+              phuongThuc: dto.phuongThuc,
+              ngay: new Date(),
+              hoaDonChungTu: dto.soHoaDon ?? maNK,
+              ghiChu: `Thanh toán phiếu nhập ${maNK}`,
+            },
+          })
+        }
+
+        // Phần còn lại ghi nợ NCC
+        const conLai = tongGiaTri - soTienPay
+        if (conLai > 0 && dto.maNCC) {
+          await tx.nhaCungCap.update({
+            where: { maNCC: dto.maNCC },
+            data: { duNo: { increment: conLai } },
+          })
+        }
+      } else if (hinh === 'ghiNo' && dto.maNCC) {
+        // Ghi nợ toàn bộ
+        await tx.nhaCungCap.update({
+          where: { maNCC: dto.maNCC },
+          data: { duNo: { increment: tongGiaTri } },
         })
       }
 
@@ -372,7 +600,6 @@ export class InventoryService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      // Kiểm tra tồn kho cho từng mặt hàng TRƯỚC khi xuất
       for (const item of dto.chiTiet) {
         const vt = await tx.vatTieu.findUnique({
           where: { maVT: item.maVT },
@@ -413,7 +640,6 @@ export class InventoryService {
           },
         })
 
-        // Trừ tonKho
         await tx.vatTieu.update({
           where: { maVT: item.maVT },
           data: { tonKho: { decrement: item.soLuong } },

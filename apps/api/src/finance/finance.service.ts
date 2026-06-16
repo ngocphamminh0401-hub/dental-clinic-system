@@ -1,17 +1,42 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common'
 import {
   PhuongThucThanhToan,
   TrangThaiCongNo,
   TrangThaiThanhToan,
+  VaiTro,
 } from '@prisma/client'
 import { randomBytes } from 'crypto'
 import { PrismaService } from '../prisma/prisma.service'
 import { CollectDebtDto } from './dto/collect-debt.dto'
+import { CreateExpenseDto } from './dto/create-expense.dto'
+import { DeleteInvoiceDto } from './dto/delete-invoice.dto'
 import { ProcessPaymentDto } from './dto/process-payment.dto'
+import { QueryFinanceSummaryDto } from './dto/query-finance-summary.dto'
 import { QueryRevenueDto } from './dto/query-revenue.dto'
+import { UpdateExpenseDto } from './dto/update-expense.dto'
+import { UpdateInvoiceDto } from './dto/update-invoice.dto'
 
 const DEFAULT_CAT = 'DICHVU'
 const DEFAULT_CAT_NAME = 'Dịch vụ điều trị'
+
+const DEFAULT_EXPENSE_CATEGORIES = [
+  { maKhoanChi: 'KC01', tenKhoanChi: 'Tiền điện' },
+  { maKhoanChi: 'KC02', tenKhoanChi: 'Tiền lương' },
+  { maKhoanChi: 'KC03', tenKhoanChi: 'Tiền văn phòng phẩm' },
+  { maKhoanChi: 'KC04', tenKhoanChi: 'Tiền xương' },
+  { maKhoanChi: 'KC05', tenKhoanChi: 'Chi quảng cáo' },
+  { maKhoanChi: 'KC06', tenKhoanChi: 'Chi trả tiền nhà' },
+  { maKhoanChi: 'KC07', tenKhoanChi: 'Chi phòng khám' },
+  { maKhoanChi: 'KC08', tenKhoanChi: 'Mua thuốc' },
+  { maKhoanChi: 'KC09', tenKhoanChi: 'Vật liệu nha khoa' },
+  { maKhoanChi: 'KC10', tenKhoanChi: 'Bàn giao tiền phòng khám' },
+  { maKhoanChi: 'KC11', tenKhoanChi: 'Ứng lương' },
+]
 
 @Injectable()
 export class FinanceService {
@@ -77,6 +102,44 @@ export class FinanceService {
       daCoHoaDon: pk.thanhToans.length > 0,
       maTT: pk.thanhToans[0]?.maTT ?? null,
     }
+  }
+
+  // ─── List Unbilled Treatment Records (chưa xuất hóa đơn) ─────────────────
+
+  async listUnbilledTreatments(maBN: string) {
+    const list = await this.prisma.phieuKham.findMany({
+      where: {
+        maBN,
+        thanhToans: { none: {} },
+      },
+      include: {
+        chiTietDieuTris: {
+          include: { thuThuat: { select: { tenThuThuat: true } } },
+        },
+        donThuocs: { include: { chiTietDonThuocs: true } },
+      },
+      orderBy: { ngayKham: 'desc' },
+    })
+
+    return list.map((pk) => {
+      const tongTienDichVu = pk.chiTietDieuTris.reduce(
+        (s, c) => s + Number(c.thanhTien),
+        0,
+      )
+      const tongTienThuoc = pk.donThuocs
+        .flatMap((dt) => dt.chiTietDonThuocs)
+        .reduce((s, c) => s + c.soLuong * Number(c.donGia), 0)
+
+      return {
+        maPK: pk.maPK,
+        ngayKham: pk.ngayKham,
+        soDichVu: pk.chiTietDieuTris.length,
+        tenDichVu: pk.chiTietDieuTris.map((c) => c.thuThuat.tenThuThuat).join(', '),
+        tongTienDichVu,
+        tongTienThuoc,
+        tongTien: tongTienDichVu + tongTienThuoc,
+      }
+    })
   }
 
   // ─── List Invoices ────────────────────────────────────────────────────────
@@ -151,6 +214,124 @@ export class FinanceService {
     })
     if (!tt) throw new NotFoundException(`Hóa đơn ${maTT} không tồn tại`)
     return this.serializeThanhToan(tt)
+  }
+
+  // ─── Update Invoice (sửa hóa đơn) ────────────────────────────────────────
+
+  async updateInvoice(maTT: string, dto: UpdateInvoiceDto) {
+    const tt = await this.prisma.thanhToan.findUnique({
+      where: { maTT },
+      include: { congNo: true },
+    })
+    if (!tt) throw new NotFoundException(`Hóa đơn ${maTT} không tồn tại`)
+
+    const tongTienDichVu = dto.tongTienDichVu ?? Number(tt.tongTienDichVu)
+    const tongTienThuoc = dto.tongTienThuoc ?? Number(tt.tongTienThuoc)
+    const tongTien = tongTienDichVu + tongTienThuoc
+    const giamGia = dto.giamGia ?? Number(tt.giamGia)
+    const thanhTienThuc = Math.max(0, tongTien - giamGia)
+    const daThanhToan = Number(tt.daThanhToan)
+    const conLai = Math.max(0, thanhTienThuc - daThanhToan)
+    const trangThai: TrangThaiThanhToan =
+      conLai <= 0
+        ? TrangThaiThanhToan.DaThanhToan
+        : daThanhToan > 0
+          ? TrangThaiThanhToan.No
+          : TrangThaiThanhToan.ChuaThanhToan
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.thanhToan.update({
+        where: { maTT },
+        data: {
+          tongTienDichVu,
+          tongTienThuoc,
+          tongTien,
+          giamGia,
+          ...(dto.lyDoGiamGia !== undefined ? { lyDoGiamGia: dto.lyDoGiamGia } : {}),
+          thanhTienThuc,
+          conLai,
+          trangThai,
+          ...(dto.phuongThuc !== undefined ? { phuongThuc: dto.phuongThuc } : {}),
+          ...(dto.ghiChu !== undefined ? { ghiChu: dto.ghiChu } : {}),
+        },
+      })
+
+      if (conLai > 0) {
+        if (tt.congNo) {
+          await tx.congNo.update({
+            where: { maCN: tt.congNo.maCN },
+            data: {
+              soTienNo: conLai,
+              ngayHen: dto.ngayHenTra ? new Date(dto.ngayHenTra) : tt.congNo.ngayHen,
+              trangThai: TrangThaiCongNo.ChuaThu,
+              ngayThu: null,
+            },
+          })
+        } else {
+          await tx.congNo.create({
+            data: {
+              maCN: this.genId('CN'),
+              maTT,
+              soTienNo: conLai,
+              ngayPhatSinh: new Date(),
+              ngayHen: dto.ngayHenTra ? new Date(dto.ngayHenTra) : null,
+              trangThai: TrangThaiCongNo.ChuaThu,
+            },
+          })
+        }
+      } else if (tt.congNo) {
+        await tx.congNo.update({
+          where: { maCN: tt.congNo.maCN },
+          data: { soTienNo: 0, ngayThu: new Date(), trangThai: TrangThaiCongNo.DaThu },
+        })
+      }
+
+      return tx.thanhToan.findUnique({
+        where: { maTT },
+        include: { congNo: true, khoanThus: true },
+      }).then((res) => this.serializeThanhToan(res))
+    })
+  }
+
+  // ─── Delete Invoice (requires manager PIN + reason) ──────────────────────
+
+  async deleteInvoice(maTT: string, dto: DeleteInvoiceDto) {
+    const tt = await this.prisma.thanhToan.findUnique({
+      where: { maTT },
+      include: { congNo: true, khoanThus: true },
+    })
+    if (!tt) throw new NotFoundException(`Hóa đơn ${maTT} không tồn tại`)
+
+    const manager = await this.prisma.nhanVien.findFirst({
+      where: { maPin: dto.maPin, taiKhoan: { vaiTro: VaiTro.admin } },
+    })
+    if (!manager) {
+      throw new ForbiddenException('Mã PIN quản lý không đúng')
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.systemLog.create({
+        data: {
+          maTK: manager.maTK,
+          action: 'DELETE',
+          entity: 'ThanhToan',
+          details: JSON.parse(
+            JSON.stringify({
+              maTT,
+              lyDo: dto.lyDo,
+              hoaDon: this.serializeThanhToan(tt),
+            }),
+          ),
+        },
+      })
+      if (tt.khoanThus.length > 0) {
+        await tx.khoanThu.deleteMany({ where: { maTT } })
+      }
+      if (tt.congNo) {
+        await tx.congNo.delete({ where: { maCN: tt.congNo.maCN } })
+      }
+      await tx.thanhToan.delete({ where: { maTT } })
+    })
   }
 
   // ─── Create Invoice + Initial Payment (ACID) ─────────────────────────────
@@ -272,7 +453,7 @@ export class FinanceService {
           maNV: dto.maNV,
           soTien: dto.soTien,
           phuongThuc: dto.phuongThuc,
-          ngay: new Date(),
+          ngay: dto.ngay ? new Date(dto.ngay) : new Date(),
           ghiChu: dto.ghiChu,
         },
       })
@@ -430,6 +611,161 @@ export class FinanceService {
     }
   }
 
+  // ─── Finance Summary (Dashboard) ─────────────────────────────────────────
+
+  async getFinanceSummary(dto: QueryFinanceSummaryDto) {
+    const now = new Date()
+    const start = dto.tuNgay
+      ? new Date(dto.tuNgay)
+      : new Date(now.getFullYear(), now.getMonth(), 1)
+    const end = dto.denNgay ? new Date(dto.denNgay) : now
+
+    const [revenueAgg, expenseAgg, debtAgg] = await Promise.all([
+      this.prisma.khoanThu.aggregate({
+        where: { ngay: { gte: start, lte: end } },
+        _sum: { soTien: true },
+      }),
+      this.prisma.khoanChi.aggregate({
+        where: { ngay: { gte: start, lte: end } },
+        _sum: { soTien: true },
+      }),
+      this.prisma.congNo.aggregate({
+        where: { trangThai: { not: TrangThaiCongNo.DaThu } },
+        _sum: { soTienNo: true },
+      }),
+    ])
+
+    return {
+      tuNgay: start,
+      denNgay: end,
+      tongDoanhThu: Number(revenueAgg._sum.soTien ?? 0),
+      tongChiPhi: Number(expenseAgg._sum.soTien ?? 0),
+      tongConNo: Number(debtAgg._sum.soTienNo ?? 0),
+    }
+  }
+
+  // ─── Expense Categories (Danh mục khoản chi) ─────────────────────────────
+
+  async listExpenseCategories() {
+    const count = await this.prisma.danhMucKhoanChi.count()
+    if (count === 0) {
+      await this.prisma.danhMucKhoanChi.createMany({
+        data: DEFAULT_EXPENSE_CATEGORIES,
+        skipDuplicates: true,
+      })
+    }
+    return this.prisma.danhMucKhoanChi.findMany({
+      where: { trangThai: 1 },
+      orderBy: { tenKhoanChi: 'asc' },
+    })
+  }
+
+  // ─── Expenses (Phiếu chi) ─────────────────────────────────────────────────
+
+  async listExpenses(params: {
+    page?: number
+    limit?: number
+    maKhoanChi?: string
+    tuNgay?: string
+    denNgay?: string
+  }) {
+    const { page = 1, limit = 20, maKhoanChi, tuNgay, denNgay } = params
+    const skip = (page - 1) * limit
+
+    const where = {
+      ...(maKhoanChi ? { maKhoanChi } : {}),
+      ...((tuNgay || denNgay)
+        ? {
+            ngay: {
+              ...(tuNgay ? { gte: new Date(tuNgay) } : {}),
+              ...(denNgay ? { lte: new Date(denNgay) } : {}),
+            },
+          }
+        : {}),
+    }
+
+    const [total, items] = await Promise.all([
+      this.prisma.khoanChi.count({ where }),
+      this.prisma.khoanChi.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { ngay: 'desc' },
+        include: {
+          danhMucKhoanChi: { select: { maKhoanChi: true, tenKhoanChi: true } },
+          nhanVien: { select: { hoTen: true } },
+        },
+      }),
+    ])
+
+    return {
+      total,
+      page,
+      limit,
+      items: items.map((kc) => this.serializeKhoanChi(kc)),
+    }
+  }
+
+  async createExpense(dto: CreateExpenseDto) {
+    const cat = await this.prisma.danhMucKhoanChi.findUnique({
+      where: { maKhoanChi: dto.maKhoanChi },
+    })
+    if (!cat) throw new NotFoundException(`Khoản chi ${dto.maKhoanChi} không tồn tại`)
+
+    const kc = await this.prisma.khoanChi.create({
+      data: {
+        maKhoanChi: dto.maKhoanChi,
+        maNV: dto.maNV,
+        soTien: dto.soTien,
+        phuongThuc: dto.phuongThuc,
+        ngay: new Date(dto.ngay),
+        hoaDonChungTu: dto.hoaDonChungTu,
+        ghiChu: dto.ghiChu,
+      },
+      include: {
+        danhMucKhoanChi: { select: { maKhoanChi: true, tenKhoanChi: true } },
+        nhanVien: { select: { hoTen: true } },
+      },
+    })
+    return this.serializeKhoanChi(kc)
+  }
+
+  async updateExpense(maKC: number, dto: UpdateExpenseDto) {
+    const existing = await this.prisma.khoanChi.findUnique({ where: { maKC } })
+    if (!existing) throw new NotFoundException(`Khoản chi #${maKC} không tồn tại`)
+
+    if (dto.maKhoanChi) {
+      const cat = await this.prisma.danhMucKhoanChi.findUnique({
+        where: { maKhoanChi: dto.maKhoanChi },
+      })
+      if (!cat) throw new NotFoundException(`Khoản chi ${dto.maKhoanChi} không tồn tại`)
+    }
+
+    const kc = await this.prisma.khoanChi.update({
+      where: { maKC },
+      data: {
+        ...(dto.maKhoanChi !== undefined ? { maKhoanChi: dto.maKhoanChi } : {}),
+        ...(dto.maNV !== undefined ? { maNV: dto.maNV } : {}),
+        ...(dto.soTien !== undefined ? { soTien: dto.soTien } : {}),
+        ...(dto.phuongThuc !== undefined ? { phuongThuc: dto.phuongThuc } : {}),
+        ...(dto.ngay !== undefined ? { ngay: new Date(dto.ngay) } : {}),
+        ...(dto.hoaDonChungTu !== undefined ? { hoaDonChungTu: dto.hoaDonChungTu } : {}),
+        ...(dto.ghiChu !== undefined ? { ghiChu: dto.ghiChu } : {}),
+      },
+      include: {
+        danhMucKhoanChi: { select: { maKhoanChi: true, tenKhoanChi: true } },
+        nhanVien: { select: { hoTen: true } },
+      },
+    })
+    return this.serializeKhoanChi(kc)
+  }
+
+  async deleteExpense(maKC: number) {
+    const existing = await this.prisma.khoanChi.findUnique({ where: { maKC } })
+    if (!existing) throw new NotFoundException(`Khoản chi #${maKC} không tồn tại`)
+    await this.prisma.khoanChi.delete({ where: { maKC } })
+  }
+
   // ─── Helpers ─────────────────────────────────────────────────────────────
 
   private genId(prefix: string) {
@@ -453,6 +789,13 @@ export class FinanceService {
         ...kt,
         soTien: Number(kt.soTien),
       })),
+    }
+  }
+
+  private serializeKhoanChi(kc: any) {
+    return {
+      ...kc,
+      soTien: Number(kc.soTien),
     }
   }
 }

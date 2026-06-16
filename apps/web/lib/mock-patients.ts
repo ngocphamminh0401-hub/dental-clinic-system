@@ -15,6 +15,7 @@ export const MOCK_PATIENTS_DETAIL: Patient[] = [
     ngheNghiep: 'Giáo viên',
     nguoiLienHe: 'Nguyễn Văn An',
     sdtNguoiLienHe: '0901111111',
+    nguonKhachHang: null,
     ngayTao: '2024-01-10T08:00:00',
     ngayCapNhat: '2026-04-10T09:30:00',
     tienSuBenhs: [
@@ -147,6 +148,7 @@ export const MOCK_PATIENTS_DETAIL: Patient[] = [
     ngheNghiep: 'Kỹ sư phần mềm',
     nguoiLienHe: 'Trần Thị Thu',
     sdtNguoiLienHe: '0912222222',
+    nguonKhachHang: null,
     ngayTao: '2024-06-01T09:00:00',
     ngayCapNhat: '2026-03-15T11:00:00',
     tienSuBenhs: [
@@ -204,6 +206,7 @@ export const MOCK_PATIENTS_DETAIL: Patient[] = [
     ngheNghiep: 'Sinh viên',
     nguoiLienHe: 'Phạm Văn Bình',
     sdtNguoiLienHe: '0933333333',
+    nguonKhachHang: null,
     ngayTao: '2025-08-20T10:00:00',
     ngayCapNhat: '2026-05-01T15:00:00',
     tienSuBenhs: [],
@@ -249,6 +252,7 @@ export const MOCK_PATIENTS_DETAIL: Patient[] = [
     ngheNghiep: 'Nội trợ',
     nguoiLienHe: 'Hoàng Văn Nam',
     sdtNguoiLienHe: '0978444444',
+    nguonKhachHang: null,
     ngayTao: '2023-11-05T08:30:00',
     ngayCapNhat: '2026-01-20T10:00:00',
     tienSuBenhs: [
@@ -306,6 +310,7 @@ export const MOCK_PATIENTS_DETAIL: Patient[] = [
     ngheNghiep: 'Nhân viên kinh doanh',
     nguoiLienHe: 'Vũ Thị Hoa',
     sdtNguoiLienHe: '0865555555',
+    nguonKhachHang: null,
     ngayTao: '2026-01-08T09:00:00',
     ngayCapNhat: '2026-05-15T14:00:00',
     tienSuBenhs: [
@@ -363,6 +368,7 @@ export const MOCK_LIST: PatientListItem[] = MOCK_PATIENTS_DETAIL.map((p) => ({
   soDienThoai: p.soDienThoai,
   email: p.email,
   diaChi: p.diaChi,
+  nguonKhachHang: p.nguonKhachHang,
   ngayTao: p.ngayTao,
   tienSuBenhs: p.tienSuBenhs.map((t) => ({ diUng: t.diUng })),
   _count: { phieuKhams: p.phieuKhams.length },

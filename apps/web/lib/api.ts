@@ -3,6 +3,7 @@ import type {
   PatientSearchResult,
   AllergyCheckResult,
   PatientFormValues,
+  CreatePatientPayload,
 } from '@/types/patient'
 import type {
   DateRange,
@@ -37,28 +38,48 @@ import type {
 } from '@/types/treatment'
 import type {
   CollectDebtPayload,
+  CreateExpensePayload,
   DebtListResult,
+  DeleteInvoicePayload,
   DraftInvoice,
+  ExpenseCategory,
+  ExpenseListResult,
+  FinanceSummary,
   InvoiceListResult,
+  KhoanChiItem,
   ProcessPaymentPayload,
   RevenueReport,
   ThanhToanItem,
+  UnbilledTreatmentItem,
+  UpdateExpensePayload,
+  UpdateInvoicePayload,
 } from '@/types/finance'
 import type {
   CreateIssuePayload,
   CreateReceiptPayload,
   ExpiringItem,
+  GroupStatRow,
   InventoryStats,
   IssueItem,
   IssueListResult,
   LowStockItem,
+  MonthlyStatRow,
+  PayDebtPayload,
   ReceiptItem,
   ReceiptListResult,
   SupplierItem,
   SupplyListResult,
+  SupplyStockInfo,
 } from '@/types/inventory'
+import type {
+  CreateLabOrderPayload,
+  LabOrderItem,
+  LabOrderListResult,
+  QueryLabOrderParams,
+  UpdateLabOrderStatusPayload,
+} from '@/types/lab-order'
 
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api'
+const BASE = '/api'
 
 function getToken(): string | null {
   if (typeof window === 'undefined') return null
@@ -97,7 +118,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const err = await res.json().catch(() => ({ message: res.statusText }))
     throw new Error(err.message ?? 'API error')
   }
-  return res.json() as Promise<T>
+  if (res.status === 204) return undefined as T
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 async function upload<T>(path: string, body: FormData): Promise<T> {
@@ -134,7 +157,7 @@ export const patientsApi = {
     return request<Patient>(`/patients/${maBN}`)
   },
 
-  create(data: PatientFormValues): Promise<Patient> {
+  create(data: CreatePatientPayload): Promise<Patient> {
     return request<Patient>('/patients', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -158,15 +181,25 @@ export const patientsApi = {
   getDentalChart(maBN: string): Promise<DentalChartTooth[]> {
     return request<DentalChartTooth[]>(`/patients/${maBN}/dental-chart`)
   },
+
+  delete(maBN: string): Promise<void> {
+    return request<void>(`/patients/${maBN}`, { method: 'DELETE' })
+  },
+
+  listVisits(params: { fromDate: string; toDate: string }): Promise<import('@/hooks/use-patients').VisitListItem[]> {
+    const qs = new URLSearchParams({ fromDate: params.fromDate, toDate: params.toDate })
+    return request(`/patients/visits?${qs}`)
+  },
 }
 
 // ─── Appointments ───────────────────────────────────────────────────────────
 
 export const appointmentsApi = {
-  list(params?: { start?: string; end?: string }): Promise<AppointmentItem[]> {
+  list(params?: { start?: string; end?: string; maBN?: string }): Promise<AppointmentItem[]> {
     const qs = new URLSearchParams()
     if (params?.start) qs.set('start', params.start)
     if (params?.end) qs.set('end', params.end)
+    if (params?.maBN) qs.set('maBN', params.maBN)
     const suffix = qs.toString() ? `?${qs}` : ''
     return request<AppointmentItem[]>(`/appointments${suffix}`)
   },
@@ -191,6 +224,19 @@ export const appointmentsApi = {
 
   listDoctors(): Promise<DoctorItem[]> {
     return request<DoctorItem[]>('/appointments/doctors')
+  },
+
+  confirm(maLH: string, ghiChu?: string): Promise<AppointmentItem> {
+    return request<AppointmentItem>(`/appointments/${maLH}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify({ ghiChu }),
+    })
+  },
+
+  remind(maLH: string): Promise<{ ok: boolean; maLH: string }> {
+    return request<{ ok: boolean; maLH: string }>(`/appointments/${maLH}/remind`, {
+      method: 'POST',
+    })
   },
 }
 
@@ -220,6 +266,24 @@ export const financeApi = {
 
   getInvoice(maTT: string): Promise<ThanhToanItem> {
     return request<ThanhToanItem>(`/invoices/${maTT}`)
+  },
+
+  updateInvoice(maTT: string, payload: UpdateInvoicePayload): Promise<ThanhToanItem> {
+    return request<ThanhToanItem>(`/invoices/${maTT}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  deleteInvoice(maTT: string, payload: DeleteInvoicePayload): Promise<void> {
+    return request<void>(`/invoices/${maTT}`, {
+      method: 'DELETE',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  listUnbilledTreatments(maBN: string): Promise<UnbilledTreatmentItem[]> {
+    return request<UnbilledTreatmentItem[]>(`/invoices/unbilled-treatments/${maBN}`)
   },
 
   createInvoice(payload: ProcessPaymentPayload): Promise<ThanhToanItem> {
@@ -261,6 +325,53 @@ export const financeApi = {
     const suffix = qs.toString() ? `?${qs}` : ''
     return request<RevenueReport>(`/reports/revenue${suffix}`)
   },
+
+  getFinanceSummary(params?: { tuNgay?: string; denNgay?: string }): Promise<FinanceSummary> {
+    const qs = new URLSearchParams()
+    if (params?.tuNgay) qs.set('tuNgay', params.tuNgay)
+    if (params?.denNgay) qs.set('denNgay', params.denNgay)
+    const suffix = qs.toString() ? `?${qs}` : ''
+    return request<FinanceSummary>(`/reports/finance-summary${suffix}`)
+  },
+
+  listExpenseCategories(): Promise<ExpenseCategory[]> {
+    return request<ExpenseCategory[]>('/expense-categories')
+  },
+
+  listExpenses(params?: {
+    page?: number
+    limit?: number
+    maKhoanChi?: string
+    tuNgay?: string
+    denNgay?: string
+  }): Promise<ExpenseListResult> {
+    const qs = new URLSearchParams()
+    if (params?.page) qs.set('page', String(params.page))
+    if (params?.limit) qs.set('limit', String(params.limit))
+    if (params?.maKhoanChi) qs.set('maKhoanChi', params.maKhoanChi)
+    if (params?.tuNgay) qs.set('tuNgay', params.tuNgay)
+    if (params?.denNgay) qs.set('denNgay', params.denNgay)
+    const suffix = qs.toString() ? `?${qs}` : ''
+    return request<ExpenseListResult>(`/expenses${suffix}`)
+  },
+
+  createExpense(payload: CreateExpensePayload): Promise<KhoanChiItem> {
+    return request<KhoanChiItem>('/expenses', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  updateExpense(maKC: number, payload: UpdateExpensePayload): Promise<KhoanChiItem> {
+    return request<KhoanChiItem>(`/expenses/${maKC}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  deleteExpense(maKC: number): Promise<void> {
+    return request<void>(`/expenses/${maKC}`, { method: 'DELETE' })
+  },
 }
 
 // ─── Inventory ────────────────────────────────────────────────────────────
@@ -277,6 +388,13 @@ export const inventoryApi = {
   getExpiring(days?: number): Promise<ExpiringItem[]> {
     const suffix = days ? `?days=${days}` : ''
     return request<ExpiringItem[]>(`/inventory/alerts/expiring${suffix}`)
+  },
+
+  createSupply(payload: import('@/types/inventory').CreateSupplyPayload): Promise<import('@/types/inventory').SupplyItem> {
+    return request<import('@/types/inventory').SupplyItem>('/inventory/supplies', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
   },
 
   listSupplies(params?: {
@@ -300,8 +418,9 @@ export const inventoryApi = {
     return request<SupplyListResult>(`/inventory/supplies${suffix}`)
   },
 
-  listSuppliers(): Promise<SupplierItem[]> {
-    return request<SupplierItem[]>('/inventory/suppliers')
+  listSuppliers(loai?: 'VatTu' | 'Labo'): Promise<SupplierItem[]> {
+    const suffix = loai ? `?loai=${loai}` : ''
+    return request<SupplierItem[]>(`/inventory/suppliers${suffix}`)
   },
 
   listReceipts(params?: { page?: number; limit?: number }): Promise<ReceiptListResult> {
@@ -337,6 +456,34 @@ export const inventoryApi = {
 
   createIssue(payload: CreateIssuePayload): Promise<IssueItem> {
     return request<IssueItem>('/inventory/issues', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  getMonthlyStats(period?: import('@/types/inventory').ChartPeriod): Promise<MonthlyStatRow[]> {
+    const suffix = period ? `?period=${period}` : ''
+    return request<MonthlyStatRow[]>(`/inventory/stats/monthly${suffix}`)
+  },
+
+  getGroupStats(): Promise<GroupStatRow[]> {
+    return request<GroupStatRow[]>('/inventory/stats/by-group')
+  },
+
+  getTop5Supplies(period?: import('@/types/inventory').ChartPeriod): Promise<import('@/types/inventory').Top5SupplyRow[]> {
+    const suffix = period ? `?period=${period}` : ''
+    return request<import('@/types/inventory').Top5SupplyRow[]>(`/inventory/stats/top5${suffix}`)
+  },
+
+  getSupplyStock(maVT: string): Promise<SupplyStockInfo> {
+    return request<SupplyStockInfo>(`/inventory/supplies/${encodeURIComponent(maVT)}`)
+  },
+
+  paySupplierDebt(
+    maNCC: string,
+    payload: PayDebtPayload,
+  ): Promise<{ maNCC: string; tenNCC: string; duNo: number }> {
+    return request(`/inventory/suppliers/${encodeURIComponent(maNCC)}/pay-debt`, {
       method: 'POST',
       body: JSON.stringify(payload),
     })
@@ -486,6 +633,10 @@ export const hrApi = {
 // ─── Treatment Records ─────────────────────────────────────────────────────
 
 export const treatmentsApi = {
+  listProcedures(): Promise<ServiceCatalogItem[]> {
+    return request<ServiceCatalogItem[]>('/treatment-records/procedures')
+  },
+
   createRecord(payload: TreatmentRecordPayload) {
     return request('/treatment-records', {
       method: 'POST',
@@ -542,5 +693,38 @@ export const reportsApi = {
     a.download = `BaoCao_ThienNhan_${stamp}.pdf`
     a.click()
     URL.revokeObjectURL(url)
+  },
+}
+
+// ─── Lab Orders (Đặt xưởng) ────────────────────────────────────────────────────
+
+export const labOrdersApi = {
+  list(params?: QueryLabOrderParams): Promise<LabOrderListResult> {
+    const qs = new URLSearchParams()
+    if (params?.trangThai) qs.set('trangThai', params.trangThai)
+    if (params?.maNV) qs.set('maNV', params.maNV)
+    if (params?.ngayGiaoHen) qs.set('ngayGiaoHen', params.ngayGiaoHen)
+    if (params?.page) qs.set('page', String(params.page))
+    if (params?.limit) qs.set('limit', String(params.limit))
+    const suffix = qs.toString() ? `?${qs}` : ''
+    return request<LabOrderListResult>(`/lab-orders${suffix}`)
+  },
+
+  getOne(maPL: string): Promise<LabOrderItem> {
+    return request<LabOrderItem>(`/lab-orders/${maPL}`)
+  },
+
+  create(payload: CreateLabOrderPayload): Promise<LabOrderItem> {
+    return request<LabOrderItem>('/lab-orders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  updateStatus(maPL: string, payload: UpdateLabOrderStatusPayload): Promise<LabOrderItem> {
+    return request<LabOrderItem>(`/lab-orders/${maPL}/status`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    })
   },
 }

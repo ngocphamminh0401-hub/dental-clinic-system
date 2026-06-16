@@ -17,5 +17,9 @@ export class CollectDebtDto {
 
   @IsString()
   @IsOptional()
+  ngay?: string
+
+  @IsString()
+  @IsOptional()
   ghiChu?: string
 }

@@ -135,7 +135,8 @@ export function PatientCard({ patient, isSelected, onClick }: PatientCardProps) 
       </div>
 
       {/* ID chip */}
-      <div className="mt-1.5 ml-11">
+      <div className="mt-1.5 ml-11 flex items-center gap-1">
+        <span className="text-[9px] text-slate-300 uppercase">Số HS:</span>
         <span className="font-mono text-[10px] text-slate-300">{patient.maBN}</span>
       </div>
     </button>

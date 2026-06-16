@@ -3,11 +3,13 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Param,
   Body,
   Query,
   HttpCode,
   HttpStatus,
+  BadRequestException,
 } from '@nestjs/common'
 import { PatientsService } from './patients.service'
 import { CreatePatientDto } from './dto/create-patient.dto'
@@ -50,5 +52,22 @@ export class PatientsController {
   @Patch(':maBN')
   update(@Param('maBN') maBN: string, @Body() dto: UpdatePatientDto) {
     return this.svc.update(maBN, dto)
+  }
+
+  @Delete(':maBN')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async remove(@Param('maBN') maBN: string) {
+    try {
+      await this.svc.remove(maBN)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : ''
+      if (msg.startsWith('CANNOT_DELETE:')) {
+        const count = msg.split(':')[1]
+        throw new BadRequestException(
+          `Không thể xóa: bệnh nhân có ${count} phiếu khám trong hệ thống.`,
+        )
+      }
+      throw err
+    }
   }
 }

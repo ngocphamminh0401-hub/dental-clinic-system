@@ -10,6 +10,7 @@ import { AdminModule } from './admin/admin.module'
 import { BackupModule } from './backup/backup.module'
 import { HrModule } from './hr/hr.module'
 import { ReportsModule } from './reports/reports.module'
+import { LabOrdersModule } from './lab-orders/lab-orders.module'
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { ReportsModule } from './reports/reports.module'
     BackupModule,
     HrModule,
     ReportsModule,
+    LabOrdersModule,
   ],
 })
 export class AppModule {}

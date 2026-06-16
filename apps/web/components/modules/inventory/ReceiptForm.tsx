@@ -15,49 +15,74 @@ import {
   CheckCircle2,
   AlertCircle,
   PackageOpen,
+  CreditCard,
+  Building2,
+  BookOpen,
 } from 'lucide-react'
 import { inventoryApi } from '@/lib/api'
+import { useAuthStore } from '@/store/auth.store'
+import { SupplyComboCell } from './SupplyComboCell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import type { HinhThucThanhToan, PhuongThucThanhToan } from '@/types/inventory'
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n)
 
-const STAFF_ID_DEMO = 'NV001'
+const autoInvoiceNo = () => {
+  const d = new Date()
+  const date = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
+  const rand = Math.floor(Math.random() * 9999).toString().padStart(4, '0')
+  return `HD-${date}-${rand}`
+}
+
+const HTTT_OPTIONS: { value: HinhThucThanhToan; label: string; icon: React.ElementType; desc: string }[] = [
+  { value: 'toanBo', label: 'Thanh toán toàn bộ', icon: CreditCard, desc: 'Ghi chi phí toàn bộ giá trị phiếu' },
+  { value: 'motPhan', label: 'Thanh toán một phần', icon: BookOpen, desc: 'Trả một phần, còn lại ghi nợ NCC' },
+  { value: 'ghiNo', label: 'Ghi nợ NCC', icon: Building2, desc: 'Toàn bộ giá trị ghi vào dư nợ NCC' },
+]
 
 interface DetailRow {
   id: number
   maVT: string
+  tenVT: string
+  donViTinh: string
   soLuong: string
   donGia: string
   hanSuDung: string
-  // resolved name from API
-  tenVT?: string
 }
 
 let _rowId = 0
 const newRow = (): DetailRow => ({
   id: ++_rowId,
   maVT: '',
+  tenVT: '',
+  donViTinh: '',
   soLuong: '',
   donGia: '',
   hanSuDung: '',
 })
 
-const COLS = ['maVT', 'soLuong', 'donGia', 'hanSuDung'] as const
+const COLS = ['soLuong', 'donGia', 'hanSuDung'] as const
 type ColKey = typeof COLS[number]
 
 export function ReceiptForm() {
   const qc = useQueryClient()
+  const user = useAuthStore((s) => s.user)
 
   // Header fields
   const [maNCC, setMaNCC] = useState('none')
   const [ngayNhap, setNgayNhap] = useState(new Date().toISOString().split('T')[0])
-  const [soHoaDon, setSoHoaDon] = useState('')
+  const [soHoaDon, setSoHoaDon] = useState(autoInvoiceNo)
   const [ghiChu, setGhiChu] = useState('')
+
+  // Payment fields
+  const [hinhThuc, setHinhThuc] = useState<HinhThucThanhToan | 'none'>('none')
+  const [soTienThanhToan, setSoTienThanhToan] = useState('')
+  const [phuongThuc, setPhuongThuc] = useState<PhuongThucThanhToan>('TienMat')
 
   // Detail rows
   const [rows, setRows] = useState<DetailRow[]>([newRow()])
@@ -102,6 +127,19 @@ export function ReceiptForm() {
     )
   }
 
+  const updateRowFromSupply = (rowId: number, s: { maVT: string; tenVT: string; donViTinh: string; giaNhap: number }) => {
+    setRows((prev) =>
+      prev.map((r) =>
+        r.id === rowId
+          ? { ...r, maVT: s.maVT, tenVT: s.tenVT, donViTinh: s.donViTinh, donGia: String(s.giaNhap) }
+          : r,
+      ),
+    )
+    // Move focus to soLuong (col 0 in COLS array)
+    const rowIdx = rows.findIndex((r) => r.id === rowId)
+    if (rowIdx >= 0) focusCell(rowIdx, 0)
+  }
+
   // Keyboard navigation: Enter/Tab moves to next cell; Enter on last col adds row
   const handleCellKeyDown = (
     e: KeyboardEvent<HTMLInputElement>,
@@ -136,9 +174,11 @@ export function ReceiptForm() {
   const mutation = useMutation({
     mutationFn: () => {
       const validRows = rows.filter((r) => r.maVT.trim() && r.soLuong && r.donGia)
+      const resolvedNCC = maNCC === 'none' ? undefined : maNCC
+      const resolvedHinh = hinhThuc === 'none' ? undefined : hinhThuc
       return inventoryApi.createReceipt({
-        maNV: STAFF_ID_DEMO,
-        maNCC: maNCC === 'none' ? undefined : maNCC,
+        maNV: user?.maNV ?? 'NV001',
+        maNCC: resolvedNCC,
         ngayNhap,
         soHoaDon: soHoaDon || undefined,
         ghiChu: ghiChu || undefined,
@@ -148,16 +188,24 @@ export function ReceiptForm() {
           donGia: parseFloat(r.donGia),
           hanSuDung: r.hanSuDung || undefined,
         })),
+        hinhThucThanhToan: resolvedHinh,
+        soTienThanhToan: resolvedHinh === 'motPhan' ? parseFloat(soTienThanhToan) || undefined : undefined,
+        phuongThuc: resolvedHinh && resolvedHinh !== 'ghiNo' ? phuongThuc : undefined,
       })
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['inventory-supplies'] })
       qc.invalidateQueries({ queryKey: ['inventory-stats'] })
       qc.invalidateQueries({ queryKey: ['inventory-receipts'] })
+      qc.invalidateQueries({ queryKey: ['inventory-suppliers-debt'] })
+      qc.invalidateQueries({ queryKey: ['inventory-monthly-stats'] })
       // Reset form
       setMaNCC('none')
-      setSoHoaDon('')
+      setSoHoaDon(autoInvoiceNo())
       setGhiChu('')
+      setHinhThuc('none')
+      setSoTienThanhToan('')
+      setPhuongThuc('TienMat')
       setRows([newRow()])
       cellRefs.current = [[]]
     },
@@ -270,19 +318,22 @@ export function ReceiptForm() {
               <thead className="bg-slate-50 border-b">
                 <tr>
                   <th className="text-center px-2 py-2.5 font-semibold text-slate-500 w-8">#</th>
-                  <th className="text-left px-2 py-2.5 font-semibold text-slate-500 w-32">
-                    Mã VT <span className="text-red-400">*</span>
+                  <th className="text-left px-2 py-2.5 font-semibold text-slate-500 w-28">
+                    Mã VT
                   </th>
-                  <th className="text-right px-2 py-2.5 font-semibold text-slate-500 w-24">
+                  <th className="text-left px-2 py-2.5 font-semibold text-slate-500">
+                    Tên hàng <span className="text-red-400">*</span>
+                  </th>
+                  <th className="text-right px-2 py-2.5 font-semibold text-slate-500 w-20">
                     Số lượng <span className="text-red-400">*</span>
                   </th>
                   <th className="text-right px-2 py-2.5 font-semibold text-slate-500 w-28">
                     Đơn giá <span className="text-red-400">*</span>
                   </th>
-                  <th className="text-right px-2 py-2.5 font-semibold text-slate-500 w-28">
+                  <th className="text-right px-2 py-2.5 font-semibold text-slate-500 w-24">
                     Thành tiền
                   </th>
-                  <th className="text-center px-2 py-2.5 font-semibold text-slate-500 w-32">
+                  <th className="text-center px-2 py-2.5 font-semibold text-slate-500 w-28">
                     Hạn sử dụng
                   </th>
                   <th className="w-8" />
@@ -298,24 +349,17 @@ export function ReceiptForm() {
                   return (
                     <tr
                       key={row.id}
-                      className={cn(
-                        'border-b',
-                        isValid ? 'bg-white' : 'bg-slate-50/50',
-                      )}
+                      className={cn('border-b', isValid ? 'bg-white' : 'bg-slate-50/50')}
                     >
-                      <td className="px-2 py-1 text-center text-slate-400 select-none">
-                        {rowIdx + 1}
-                      </td>
+                      <td className="px-2 py-1 text-center text-slate-400 select-none">{rowIdx + 1}</td>
 
-                      {/* Mã VT */}
+                      {/* Mã VT — auto-fill from combobox, still manually editable */}
                       <td className="px-1 py-1">
                         <input
-                          ref={setCellRef(rowIdx, 0)}
                           value={row.maVT}
                           onChange={(e: ChangeEvent<HTMLInputElement>) =>
                             updateRow(row.id, 'maVT', e.target.value.toUpperCase())
                           }
-                          onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 0)}
                           placeholder="VT001"
                           className={cn(
                             'w-full h-7 px-2 rounded border text-xs font-mono bg-white',
@@ -325,17 +369,31 @@ export function ReceiptForm() {
                         />
                       </td>
 
+                      {/* Tên hàng — combobox */}
+                      <td className="px-1 py-1 min-w-[180px]">
+                        <SupplyComboCell
+                          tenVT={row.tenVT}
+                          onSelect={(s) => updateRowFromSupply(row.id, s)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') { e.preventDefault(); focusCell(rowIdx, 0) }
+                          }}
+                        />
+                        {row.donViTinh && (
+                          <span className="text-[10px] text-slate-400 pl-1">{row.donViTinh}</span>
+                        )}
+                      </td>
+
                       {/* Số lượng */}
                       <td className="px-1 py-1">
                         <input
-                          ref={setCellRef(rowIdx, 1)}
+                          ref={setCellRef(rowIdx, 0)}
                           type="number"
                           min={1}
                           value={row.soLuong}
                           onChange={(e: ChangeEvent<HTMLInputElement>) =>
                             updateRow(row.id, 'soLuong', e.target.value)
                           }
-                          onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 1)}
+                          onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 0)}
                           placeholder="0"
                           className={cn(
                             'w-full h-7 px-2 rounded border text-xs text-right bg-white',
@@ -348,7 +406,7 @@ export function ReceiptForm() {
                       {/* Đơn giá */}
                       <td className="px-1 py-1">
                         <input
-                          ref={setCellRef(rowIdx, 2)}
+                          ref={setCellRef(rowIdx, 1)}
                           type="number"
                           min={0}
                           step={1000}
@@ -356,7 +414,7 @@ export function ReceiptForm() {
                           onChange={(e: ChangeEvent<HTMLInputElement>) =>
                             updateRow(row.id, 'donGia', e.target.value)
                           }
-                          onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 2)}
+                          onKeyDown={(e) => handleCellKeyDown(e, rowIdx, 1)}
                           placeholder="0"
                           className={cn(
                             'w-full h-7 px-2 rounded border text-xs text-right bg-white',
@@ -366,14 +424,9 @@ export function ReceiptForm() {
                         />
                       </td>
 
-                      {/* Thành tiền — read-only auto-calc */}
+                      {/* Thành tiền */}
                       <td className="px-2 py-1 text-right">
-                        <span
-                          className={cn(
-                            'font-medium',
-                            thanhTien > 0 ? 'text-orange-600' : 'text-slate-300',
-                          )}
-                        >
+                        <span className={cn('font-medium', thanhTien > 0 ? 'text-orange-600' : 'text-slate-300')}>
                           {thanhTien > 0 ? fmt(thanhTien) : '—'}
                         </span>
                       </td>
@@ -381,7 +434,7 @@ export function ReceiptForm() {
                       {/* Hạn sử dụng */}
                       <td className="px-1 py-1">
                         <input
-                          ref={setCellRef(rowIdx, 3)}
+                          ref={setCellRef(rowIdx, 2)}
                           type="date"
                           value={row.hanSuDung}
                           onChange={(e: ChangeEvent<HTMLInputElement>) =>
@@ -390,11 +443,8 @@ export function ReceiptForm() {
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               e.preventDefault()
-                              if (rowIdx === rows.length - 1) {
-                                addRow()
-                              } else {
-                                focusCell(rowIdx + 1, 0)
-                              }
+                              if (rowIdx === rows.length - 1) addRow()
+                              else focusCell(rowIdx + 1, 0)
                             }
                           }}
                           className={cn(
@@ -431,6 +481,99 @@ export function ReceiptForm() {
           </button>
         </div>
 
+        {/* Payment section */}
+        <div className="bg-white rounded-lg border p-4 space-y-3">
+          <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">
+            Hình thức thanh toán
+          </p>
+
+          {/* Radio cards */}
+          <div className="grid grid-cols-3 gap-2">
+            {[{ value: 'none' as const, label: 'Không ghi nhận', icon: PackageOpen, desc: 'Chỉ nhập kho, không ghi chi phí' }, ...HTTT_OPTIONS].map((opt) => {
+              const Icon = opt.icon
+              const selected = hinhThuc === opt.value
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setHinhThuc(opt.value)}
+                  className={cn(
+                    'border rounded-lg p-3 text-left transition-all',
+                    selected
+                      ? 'border-orange-400 bg-orange-50 ring-1 ring-orange-300'
+                      : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50',
+                  )}
+                >
+                  <div className="flex items-center gap-2 mb-1">
+                    <Icon className={cn('h-3.5 w-3.5', selected ? 'text-orange-600' : 'text-slate-400')} />
+                    <span className={cn('text-xs font-semibold', selected ? 'text-orange-700' : 'text-slate-600')}>
+                      {opt.label}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-400">{opt.desc}</p>
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Conditional extra fields */}
+          {hinhThuc !== 'none' && hinhThuc !== 'ghiNo' && (
+            <div className="grid grid-cols-2 gap-3 pt-1 border-t">
+              {hinhThuc === 'motPhan' && (
+                <div className="space-y-1">
+                  <Label className="text-xs">
+                    Số tiền thanh toán
+                    {tongGiaTri > 0 && (
+                      <span className="text-slate-400 ml-1">(tối đa {fmt(tongGiaTri)})</span>
+                    )}
+                  </Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={tongGiaTri || undefined}
+                    step={1000}
+                    value={soTienThanhToan}
+                    onChange={(e) => setSoTienThanhToan(e.target.value)}
+                    placeholder="0"
+                    className="h-8 text-xs"
+                  />
+                  {tongGiaTri > 0 && soTienThanhToan && parseFloat(soTienThanhToan) < tongGiaTri && (
+                    <p className="text-[10px] text-amber-600">
+                      Ghi nợ NCC: {fmt(tongGiaTri - (parseFloat(soTienThanhToan) || 0))}
+                    </p>
+                  )}
+                </div>
+              )}
+              <div className="space-y-1">
+                <Label className="text-xs">Phương thức thanh toán</Label>
+                <Select value={phuongThuc} onValueChange={(v) => setPhuongThuc(v as PhuongThucThanhToan)}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="TienMat" className="text-xs">Tiền mặt</SelectItem>
+                    <SelectItem value="ChuyenKhoan" className="text-xs">Chuyển khoản</SelectItem>
+                    <SelectItem value="The" className="text-xs">Thẻ</SelectItem>
+                    <SelectItem value="Khac" className="text-xs">Khác</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+
+          {hinhThuc === 'ghiNo' && maNCC === 'none' && (
+            <p className="text-xs text-amber-600 flex items-center gap-1">
+              <AlertCircle className="h-3.5 w-3.5" />
+              Vui lòng chọn nhà cung cấp để ghi nợ
+            </p>
+          )}
+          {hinhThuc === 'ghiNo' && maNCC !== 'none' && tongGiaTri > 0 && (
+            <p className="text-[10px] text-indigo-600 font-medium">
+              Sẽ ghi nợ {fmt(tongGiaTri)} vào dư nợ NCC
+            </p>
+          )}
+        </div>
+
         {/* Total + Submit */}
         <div className="bg-white rounded-lg border p-4 flex items-center justify-between">
           <div className="space-y-0.5">
@@ -449,9 +592,12 @@ export function ReceiptForm() {
               className="text-xs"
               onClick={() => {
                 setRows([newRow()])
-                setMaNCC('')
-                setSoHoaDon('')
+                setMaNCC('none')
+                setSoHoaDon(autoInvoiceNo())
                 setGhiChu('')
+                setHinhThuc('none')
+                setSoTienThanhToan('')
+                setPhuongThuc('TienMat')
                 mutation.reset()
               }}
             >

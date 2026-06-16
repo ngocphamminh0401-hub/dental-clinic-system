@@ -53,6 +53,7 @@ export interface ThanhToanItem {
   tongTienThuoc: number
   tongTien: number
   giamGia: number
+  lyDoGiamGia?: string | null
   thanhTienThuc: number
   daThanhToan: number
   conLai: number
@@ -66,6 +67,24 @@ export interface ThanhToanItem {
   nhanVien?: { hoTen: string }
   congNo?: CongNoItem | null
   khoanThus?: KhoanThuItem[]
+}
+
+export interface UnbilledTreatmentItem {
+  maPK: string
+  ngayKham: string
+  soDichVu: number
+  tenDichVu: string
+  tongTienDichVu: number
+  tongTienThuoc: number
+  tongTien: number
+}
+
+export interface FinanceSummary {
+  tuNgay: string
+  denNgay: string
+  tongDoanhThu: number
+  tongChiPhi: number
+  tongConNo: number
 }
 
 export interface InvoiceListResult {
@@ -109,5 +128,60 @@ export interface CollectDebtPayload {
   maNV: string
   soTien: number
   phuongThuc: PhuongThucThanhToan
+  ngay?: string
   ghiChu?: string
 }
+
+export interface UpdateInvoicePayload {
+  tongTienDichVu?: number
+  tongTienThuoc?: number
+  giamGia?: number
+  lyDoGiamGia?: string
+  phuongThuc?: PhuongThucThanhToan
+  ngayHenTra?: string
+  ghiChu?: string
+}
+
+export interface DeleteInvoicePayload {
+  lyDo: string
+  maPin: string
+}
+
+export interface ExpenseCategory {
+  maKhoanChi: string
+  tenKhoanChi: string
+  moTa?: string | null
+  trangThai: number
+}
+
+export interface KhoanChiItem {
+  maKC: number
+  maKhoanChi: string
+  maNV: string
+  soTien: number
+  phuongThuc: PhuongThucThanhToan
+  ngay: string
+  hoaDonChungTu?: string | null
+  ghiChu?: string | null
+  danhMucKhoanChi?: { maKhoanChi: string; tenKhoanChi: string }
+  nhanVien?: { hoTen: string }
+}
+
+export interface ExpenseListResult {
+  total: number
+  page: number
+  limit: number
+  items: KhoanChiItem[]
+}
+
+export interface CreateExpensePayload {
+  maKhoanChi: string
+  maNV: string
+  soTien: number
+  phuongThuc: PhuongThucThanhToan
+  ngay: string
+  hoaDonChungTu?: string
+  ghiChu?: string
+}
+
+export type UpdateExpensePayload = Partial<CreateExpensePayload>

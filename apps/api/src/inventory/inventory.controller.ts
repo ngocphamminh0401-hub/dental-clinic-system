@@ -8,10 +8,32 @@ import {
   Post,
   Query,
 } from '@nestjs/common'
+import { PhuongThucThanhToan } from '@prisma/client'
+import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator'
+import { Type } from 'class-transformer'
 import { CreateIssueDto } from './dto/create-issue.dto'
 import { CreateReceiptDto } from './dto/create-receipt.dto'
+import { CreateSupplyDto } from './dto/create-supply.dto'
 import { QuerySupplyDto } from './dto/query-supply.dto'
 import { InventoryService } from './inventory.service'
+
+class PayDebtDto {
+  @IsNumber()
+  @Type(() => Number)
+  @Min(1)
+  soTien: number
+
+  @IsEnum(PhuongThucThanhToan)
+  phuongThuc: PhuongThucThanhToan
+
+  @IsString()
+  @IsNotEmpty()
+  maNV: string
+
+  @IsString()
+  @IsOptional()
+  ghiChu?: string
+}
 
 @Controller('inventory')
 export class InventoryController {
@@ -20,6 +42,21 @@ export class InventoryController {
   @Get('stats')
   getStats() {
     return this.svc.getStats()
+  }
+
+  @Get('stats/monthly')
+  getMonthlyStats(@Query('period') period?: '30d' | 'quarter' | 'year') {
+    return this.svc.getMonthlyStats(period ?? 'year')
+  }
+
+  @Get('stats/by-group')
+  getGroupStats() {
+    return this.svc.getGroupStats()
+  }
+
+  @Get('stats/top5')
+  getTop5Supplies(@Query('period') period?: '30d' | 'quarter' | 'year') {
+    return this.svc.getTop5Supplies(period ?? '30d')
   }
 
   @Get('alerts/low-stock')
@@ -37,9 +74,32 @@ export class InventoryController {
     return this.svc.listSupplies(query)
   }
 
+  @Post('supplies')
+  @HttpCode(HttpStatus.CREATED)
+  createSupply(@Body() dto: CreateSupplyDto) {
+    return this.svc.createSupply(dto)
+  }
+
+  @Get('supplies/:maVT')
+  getSupplyStock(@Param('maVT') maVT: string) {
+    return this.svc.getSupplyStock(maVT)
+  }
+
   @Get('suppliers')
-  listSuppliers() {
-    return this.svc.listSuppliers()
+  listSuppliers(@Query('loai') loai?: 'VatTu' | 'Labo') {
+    return this.svc.listSuppliers(loai)
+  }
+
+  @Post('suppliers/:maNCC/pay-debt')
+  @HttpCode(HttpStatus.OK)
+  paySupplierDebt(@Param('maNCC') maNCC: string, @Body() dto: PayDebtDto) {
+    return this.svc.paySupplierDebt(
+      maNCC,
+      dto.soTien,
+      dto.phuongThuc,
+      dto.maNV,
+      dto.ghiChu,
+    )
   }
 
   @Get('receipts')

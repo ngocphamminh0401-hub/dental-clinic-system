@@ -81,9 +81,35 @@ function TimelineItem({ phieu, isLast }: { phieu: PhieuKham; isLast: boolean }) 
             )}
           </div>
 
-          {/* Triệu chứng & chẩn đoán (luôn hiển thị) */}
+          {/* Tóm tắt thủ thuật & chẩn đoán (luôn hiển thị) */}
           <div className="px-3 pb-3 border-t border-slate-100">
             <div className="mt-2 space-y-2">
+              {/* Tên thủ thuật — hiện trực tiếp không cần expand */}
+              {phieu.chiTietDieuTris.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {phieu.chiTietDieuTris.slice(0, 3).map((ct) => (
+                    <span
+                      key={ct.maCTDT}
+                      className={cn(
+                        'px-2 py-0.5 rounded-full text-[10px] font-medium border',
+                        ct.trangThai === 'DaThucHien'
+                          ? 'bg-green-50 text-green-700 border-green-200'
+                          : ct.trangThai === 'HuyBo'
+                            ? 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                            : 'bg-yellow-50 text-yellow-700 border-yellow-200',
+                      )}
+                    >
+                      {ct.thuThuat.tenThuThuat}
+                      {ct.viTriRang ? ` (${ct.viTriRang})` : ''}
+                    </span>
+                  ))}
+                  {phieu.chiTietDieuTris.length > 3 && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] text-slate-400 border border-slate-200">
+                      +{phieu.chiTietDieuTris.length - 3}
+                    </span>
+                  )}
+                </div>
+              )}
               {phieu.trieuChung && (
                 <div>
                   <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide mb-0.5">

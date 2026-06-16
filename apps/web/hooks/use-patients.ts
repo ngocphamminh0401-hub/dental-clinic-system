@@ -1,57 +1,73 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
-import type { Patient, PatientListItem } from '@/types/patient'
-import { MOCK_LIST, MOCK_PATIENTS_DETAIL } from '@/lib/mock-patients'
+import type { Patient, PatientListItem, CreatePatientPayload } from '@/types/patient'
+import { patientsApi } from '@/lib/api'
 
 // ─── usePatientSearch ─────────────────────────────────────────────────────────
-// Tìm kiếm bệnh nhân theo query (tên/sdt/maBN).
-// Thực tế: gọi GET /api/patients?q=...
-// Hiện tại: lọc mock data trực tiếp.
 
 export function usePatientSearch(q: string) {
   return useQuery<PatientListItem[]>({
     queryKey: ['patients', 'search', q],
     queryFn: async () => {
-      // ── Thay bằng API thật khi backend sẵn sàng: ──
-      // const result = await patientsApi.search({ q, limit: 50 })
-      // return result.data
-
-      await new Promise((r) => setTimeout(r, 120)) // giả lập latency
-
-      if (!q.trim()) return MOCK_LIST
-
-      const lower = q.toLowerCase()
-      return MOCK_LIST.filter(
-        (p) =>
-          p.hoTen.toLowerCase().includes(lower) ||
-          (p.soDienThoai ?? '').includes(lower) ||
-          p.maBN.toLowerCase().includes(lower),
-      )
+      const result = await patientsApi.search({ q: q.trim() || undefined, limit: 50 })
+      return result.data
     },
     staleTime: 30_000,
   })
 }
 
 // ─── usePatientDetail ─────────────────────────────────────────────────────────
-// Lấy chi tiết bệnh nhân kèm tiền sử bệnh và phiếu khám.
-// Thực tế: gọi GET /api/patients/:maBN
 
 export function usePatientDetail(maBN: string | null) {
   return useQuery<Patient | null>({
     queryKey: ['patients', 'detail', maBN],
     queryFn: async () => {
       if (!maBN) return null
-
-      // ── Thay bằng API thật: ──
-      // return patientsApi.findOne(maBN)
-
-      await new Promise((r) => setTimeout(r, 150))
-      return MOCK_PATIENTS_DETAIL.find((p) => p.maBN === maBN) ?? null
+      return patientsApi.findOne(maBN)
     },
     enabled: !!maBN,
     staleTime: 60_000,
+  })
+}
+
+// ─── useCreatePatient ─────────────────────────────────────────────────────────
+
+export function useCreatePatient() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: CreatePatientPayload) => patientsApi.create(payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['patients', 'search'] })
+    },
+  })
+}
+
+// ─── useVisitList ─────────────────────────────────────────────────────────────
+
+export interface VisitListItem {
+  maPK: string
+  maBN: string
+  ngayKham: string
+  hoTen: string
+  namSinh: number | null
+  diaChi: string | null
+  soDienThoai: string | null
+  tenThuThuat: string | null
+  noiDung: string | null
+  bacSiKham: string | null
+}
+
+export function useVisitList(fromDate: string | null, toDate: string | null) {
+  return useQuery<VisitListItem[]>({
+    queryKey: ['visits', 'list', fromDate, toDate],
+    queryFn: async () => {
+      if (!fromDate || !toDate) return []
+      return patientsApi.listVisits({ fromDate, toDate })
+    },
+    enabled: !!fromDate && !!toDate,
+    staleTime: 30_000,
   })
 }
 

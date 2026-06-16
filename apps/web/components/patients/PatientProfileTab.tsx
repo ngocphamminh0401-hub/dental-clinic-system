@@ -4,7 +4,7 @@ import { useState } from 'react'
 import {
   User, Phone, Mail, MapPin, Briefcase, Heart,
   AlertCircle, Pill, Stethoscope, Pencil, Save, X,
-  CalendarDays,
+  CalendarDays, UserCheck,
 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -230,6 +230,9 @@ export function PatientProfileTab({
               <InfoRow label="Email" value={patient.email} />
               <InfoRow label="Địa chỉ" value={patient.diaChi} />
               <InfoRow label="Nghề nghiệp" value={patient.ngheNghiep} />
+              {patient.nguonKhachHang && (
+                <InfoRow label="Nguồn KH" value={patient.nguonKhachHang} />
+              )}
             </div>
           )}
         </Section>

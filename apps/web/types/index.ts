@@ -6,6 +6,7 @@ export type ModuleId =
   | 'treatments'
   | 'finance'
   | 'inventory'
+  | 'catalog'
   | 'hr'
   | 'reports'
   | 'admin'
@@ -35,6 +36,15 @@ export type ToolbarItem =
     }
   | { kind: 'separator' }
 
+// ─── Sub-view (ribbon navigation entry) ──────────────────────────────────────
+export interface SubView {
+  id: string
+  label: string
+  iconName: string
+  componentKey: string
+  tabTitle: string
+}
+
 // ─── Module Definition ────────────────────────────────────────────────────────
 export interface ModuleDefinition {
   id: ModuleId
@@ -45,6 +55,9 @@ export interface ModuleDefinition {
   defaultComponentKey: string
   defaultTabTitle: string
   toolbarItems: ToolbarItem[]
+  subViews?: SubView[]    // if set, ribbon shows navigation buttons instead of action buttons
+  noDefaultTab?: boolean  // if true, activating the module does not auto-open a default tab
+  hidden?: boolean        // if true, module is not shown in the TopRibbon
 }
 
 export type { AppointmentItem, AppointmentFormValues, DoctorItem, TrangThaiLichHen } from './appointment'

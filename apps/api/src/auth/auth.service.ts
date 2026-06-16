@@ -34,6 +34,7 @@ export class AuthService {
         tenDangNhap: tk.tenDangNhap,
         vaiTro: tk.vaiTro,
         hoTen: tk.nhanVien?.hoTen ?? tk.tenDangNhap,
+        maNV: tk.nhanVien?.maNV ?? null,
       },
     }
   }

@@ -8,6 +8,14 @@ import { CreateTreatmentRecordDto } from './dto/create-treatment-record.dto'
 export class TreatmentsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async listProcedures() {
+    const items = await this.prisma.danhMucThuThuat.findMany({
+      where: { trangThai: 1 },
+      orderBy: [{ nhom: 'asc' }, { tenThuThuat: 'asc' }],
+    })
+    return items.map((i) => ({ ...i, giaDichVu: Number(i.giaDichVu) }))
+  }
+
   async createTreatmentRecord(dto: CreateTreatmentRecordDto) {
     return this.prisma.$transaction(async (tx) => {
       const maPK = this.generateId('PK')

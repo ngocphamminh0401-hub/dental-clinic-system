@@ -55,10 +55,12 @@ enum LoaiNhaCungCap {
 }
 
 enum TrangThaiPhieuLabo {
-  ChoGui
-  DangLam
-  NhanKetQua
-  HoanThanh
+  DRAFT
+  SENT
+  PROCESSING
+  RECEIVED
+  COMPLETED
+  CANCELLED
 }
 
 enum TrangThaiCongNo {
@@ -166,6 +168,7 @@ model NhanVien {
   ngayVaoLam      DateTime? @db.Date
   luongCoBan      Decimal?  @default(0) @db.Decimal(15, 2)
   phanTramHoaHong Decimal?  @default(0) @db.Decimal(5, 2)
+  maPin           String?   @db.VarChar(10)
   ngayCapNhat     DateTime? @updatedAt
 
   taiKhoan        TaiKhoan         @relation(fields: [maTK], references: [maTK])
@@ -537,13 +540,14 @@ model PhieuLabo {
   mauSac        String?            @db.VarChar(50)
   chatLieu      String?            @db.VarChar(100)
   yeuCauKyThuat String?            @db.Text
-  viTriRang     String?            @db.VarChar(50)
+  viTriRang     String[]           @default([])
   ngayGui       DateTime           @db.Date
   ngayGiaoHen   DateTime?          @db.Date
   ngayNhanThuc  DateTime?          @db.Date
   chiPhiLabo    Decimal            @db.Decimal(15, 2)
-  trangThai     TrangThaiPhieuLabo @default(ChoGui)
+  trangThai     TrangThaiPhieuLabo @default(DRAFT)
   ketQua        String?            @db.Text
+  maBaoHanh     String?            @db.VarChar(50)
 
   phieuKham   PhieuKham    @relation(fields: [maPK], references: [maPK])
   nhaCungCap  NhaCungCap   @relation(fields: [maNCC], references: [maNCC])

@@ -59,6 +59,7 @@ export interface Patient {
   ngheNghiep: string | null
   nguoiLienHe: string | null
   sdtNguoiLienHe: string | null
+  nguonKhachHang: string | null
   ngayTao: string
   ngayCapNhat: string | null
   tienSuBenhs: TienSuBenh[]
@@ -75,6 +76,7 @@ export interface PatientListItem {
   soDienThoai: string | null
   email: string | null
   diaChi: string | null
+  nguonKhachHang: string | null
   ngayTao: string
   tienSuBenhs: { diUng: string | null }[]
   _count: { phieuKhams: number }
@@ -107,4 +109,15 @@ export interface PatientFormValues {
   ngheNghiep: string
   nguoiLienHe: string
   sdtNguoiLienHe: string
+  nguonKhachHang: string
+}
+
+export interface CreatePatientPayload extends PatientFormValues {
+  tienSuBenh?: {
+    loaiBenh?: string
+    moTa?: string
+    diUng?: string
+    dangDieuTri?: string
+    thuocDangDung?: string
+  }
 }

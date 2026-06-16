@@ -1,3 +1,4 @@
+import 'dotenv/config'
 import { NestFactory } from '@nestjs/core'
 import { ValidationPipe } from '@nestjs/common'
 import { NestExpressApplication } from '@nestjs/platform-express'
@@ -11,7 +12,17 @@ async function bootstrap() {
 
   app.useStaticAssets(join(process.cwd(), 'uploads'), { prefix: '/uploads' })
 
-  app.enableCors({ origin: process.env.FRONTEND_URL ?? 'http://localhost:3000', credentials: true })
+  app.enableCors({
+    origin: (origin, callback) => {
+      // Allow requests with no origin (curl, mobile apps) and any localhost/LAN origin in dev
+      if (!origin || /^http:\/\/(localhost|127\.0\.0\.1|172\.\d+\.\d+\.\d+)(:\d+)?$/.test(origin)) {
+        callback(null, true)
+      } else {
+        callback(null, process.env.FRONTEND_URL ?? 'http://localhost:3000')
+      }
+    },
+    credentials: true,
+  })
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }),
   )

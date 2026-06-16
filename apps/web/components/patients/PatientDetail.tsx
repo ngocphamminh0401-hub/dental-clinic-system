@@ -11,6 +11,8 @@ interface PatientDetailProps {
   patient: Patient
   onAllergyCheck: (tenThuocs: string[]) => void
   isCheckingAllergy: boolean
+  activeTab?: 'profile' | 'timeline'
+  onTabChange?: (tab: string) => void
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -34,7 +36,7 @@ function getInitials(name: string): string {
 
 // ─── PatientDetail ────────────────────────────────────────────────────────────
 
-export function PatientDetail({ patient, onAllergyCheck, isCheckingAllergy }: PatientDetailProps) {
+export function PatientDetail({ patient, onAllergyCheck, isCheckingAllergy, activeTab, onTabChange }: PatientDetailProps) {
   const hasAllergy = patient.tienSuBenhs.some((t) => t.diUng)
   const allAllergyText = patient.tienSuBenhs
     .flatMap((t) => (t.diUng ?? '').split(',').map((s) => s.trim()))
@@ -116,7 +118,12 @@ export function PatientDetail({ patient, onAllergyCheck, isCheckingAllergy }: Pa
       </div>
 
       {/* ── Tabs ─────────────────────────────────────────────────────────── */}
-      <TabsPrimitive.Root defaultValue="profile" className="flex-1 flex flex-col overflow-hidden">
+      <TabsPrimitive.Root
+        value={activeTab ?? 'profile'}
+        onValueChange={onTabChange}
+        defaultValue="profile"
+        className="flex-1 flex flex-col overflow-hidden"
+      >
         <TabsPrimitive.List
           className="shrink-0 flex border-b border-slate-200 bg-white px-4 gap-0"
         >
